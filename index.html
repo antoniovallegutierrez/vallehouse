@@ -39,9 +39,27 @@ button{font:inherit;border:0;border-radius:12px;cursor:pointer}
 #login button{width:100%;padding:14px;background:#2563eb;color:#fff;font-weight:600}
 .small{background:none;color:#9ca3af;font-size:14px;padding:6px}
 </style>
-</head>
+<style>
+body{background:radial-gradient(circle at 20% 0%,#1e3a8a 0%,#111827 55%,#0b1020 100%) fixed;padding:calc(env(safe-area-inset-top) + 8px) 14px 30px}
+h1{font-size:26px;font-weight:800;letter-spacing:-.5px;gap:10px;justify-content:flex-start}
+h1 img{width:42px;height:42px;border-radius:12px;box-shadow:0 4px 14px rgba(251,146,60,.35)}
+h1 #refresh{margin-left:auto;font-size:20px}
+h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
+.bar button{border-radius:14px;font-weight:600;background:rgba(31,41,55,.7);backdrop-filter:blur(10px)}
+.bar button.on{background:linear-gradient(135deg,#f97316,#f59e0b);box-shadow:0 6px 18px rgba(249,115,22,.35)}
+.room{background:rgba(31,41,55,.65);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.06);border-radius:20px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.name{font-size:16px}
+.temp{font-size:14px}
+.heat{display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(251,146,60,.18)}
+.sp{font-size:26px;font-weight:800;background:linear-gradient(180deg,#fff,#fdba74);-webkit-background-clip:text;color:transparent}
+.sp.pending{background:none;color:#fbbf24}
+.btn{border-radius:50%;background:rgba(55,65,81,.8);font-weight:300}
+.btn:active{transform:scale(.92);background:#f97316}
+#login{background:rgba(31,41,55,.7);backdrop-filter:blur(12px);border-radius:20px}
+#login button{background:linear-gradient(135deg,#f97316,#f59e0b)}
+</style></head>
 <body>
-<h1>Valle's House <button class="small" id="refresh" hidden>↻</button></h1>
+<h1><img src="icon.png" alt="">Valle's House <button class="small" id="refresh" hidden>↻</button></h1>
 <div id="status"></div>
 <form id="login" hidden>
   <label>ID del módulo<input id="did" inputmode="numeric" autocomplete="username" required></label>
