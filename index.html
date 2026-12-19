@@ -37,6 +37,8 @@ button{font:inherit;border:0;border-radius:12px;cursor:pointer}
 #login{background:#1f2937;border-radius:16px;padding:16px;margin-top:20px}
 #login input{width:100%;padding:12px;margin:6px 0 12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font-size:16px}
 #login button{width:100%;padding:14px;background:#2563eb;color:#fff;font-weight:600}
+#open{background:linear-gradient(135deg,#10b981,#059669);color:#fff;font-weight:700;padding:16px}
+#open:disabled{opacity:.5}
 .small{background:none;color:#9ca3af;font-size:14px;padding:6px}
 </style>
 <style>
@@ -62,7 +64,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 <h1><img src="icon.png" alt="">Valle's House <button class="small" id="refresh" hidden>↻</button></h1>
 <div id="status"></div>
 <form id="login" hidden>
-  <label>ID del módulo<input id="did" inputmode="numeric" autocomplete="username" required></label>
+  <label>Usuario<input id="did" autocapitalize="none" autocomplete="username" required></label>
   <label>Contraseña<input id="dpw" type="password" autocomplete="current-password" required></label>
   <button>Entrar</button>
 </form>
@@ -72,10 +74,15 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <div class="bar"><button id="home">En casa</button><button id="away">Ausente (eco)</button></div>
   <div id="rooms"></div>
   </section>
+  <section id="portal">
+  <h2>Portal</h2>
+  <div class="bar"><button id="open">Abrir portal</button></div>
+  </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
 <script>
 const SERVER = 'https://oulitev2.ouman.net';
+const API = 'https://vallehouse.antonio-valle-gutierrez.workers.dev';
 const PV = 85, ECO = 23, STEP = 0.5;
 const $ = id => document.getElementById(id);
 let sock = null, nextId = 1, pending = {}, rooms = [], timers = {}, eco = 0, connecting = null;
@@ -199,13 +206,36 @@ async function setEco(v) {
 function showLogin() { $('login').hidden = false; $('main').hidden = true; $('refresh').hidden = true; }
 function showMain() { $('login').hidden = true; $('main').hidden = false; $('refresh').hidden = false; refresh(); }
 
-$('login').onsubmit = e => {
+function session() { try { return JSON.parse(localStorage.getItem('vh') || 'null'); } catch { return null; } }
+$('login').onsubmit = async e => {
   e.preventDefault();
-  localStorage.setItem('uhome', JSON.stringify({ id: $('did').value.trim(), pw: $('dpw').value }));
-  rooms = []; if (sock) { sock.close(); sock = null; }
-  showMain();
+  status('Entrando…');
+  try {
+    const r = await fetch(API + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: $('did').value, pass: $('dpw').value }) });
+    if (r.status === 401) return status('Usuario o contraseña incorrectos', true);
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    localStorage.setItem('vh', JSON.stringify({ token: d.token, user: d.user }));
+    localStorage.setItem('uhome', JSON.stringify(d.uponor));
+    $('dpw').value = '';
+    rooms = []; if (sock) { sock.close(); sock = null; }
+    showMain();
+  } catch { status('Sin conexión. Inténtalo de nuevo.', true); }
 };
-$('logout').onclick = () => { localStorage.removeItem('uhome'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };
+$('open').onclick = async () => {
+  if (!confirm('¿Abrir el portal?')) return;
+  const s = session();
+  if (!s) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+  $('open').disabled = true; status('Abriendo portal…');
+  try {
+    const r = await fetch(API + '/open', { method: 'POST', headers: { authorization: 'Bearer ' + s.token } });
+    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+    const d = await r.json();
+    status(r.ok ? 'Portal abierto' : 'No se pudo abrir: ' + (d.error || r.status), !r.ok);
+  } catch { status('No se pudo abrir el portal', true); }
+  finally { $('open').disabled = false; }
+};
+$('logout').onclick = () => { localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };
 $('refresh').onclick = refresh;
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
@@ -214,7 +244,7 @@ document.addEventListener('visibilitychange', () => {
   else if (creds()) refresh();
 });
 setInterval(() => { if (!document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
-creds() ? showMain() : showLogin();
+creds() && session() ? showMain() : showLogin();
 </script>
 </body>
 </html>
