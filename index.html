@@ -87,6 +87,8 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .whead .tlh{flex:1;margin:0}
 .schform .chips{display:flex;gap:6px;width:100%}
 #schedForm .chips button,#cmForm .chips button{flex:1;padding:10px 0;border-radius:10px;background:rgba(55,65,81,.8);color:#9ca3af;font-weight:700}
+#schedForm .chips.rooms{flex-wrap:wrap}
+#schedForm .chips.rooms button{flex:0 1 auto;padding:10px 12px;font-weight:600}
 #schedForm .chips button.on,#cmForm .chips button.on{background:linear-gradient(135deg,#f97316,#f59e0b);color:#fff}
 .alog{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-size:14px}
 .alog .w{color:#9ca3af;font-size:12px;margin-bottom:2px}
@@ -172,10 +174,11 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
     <label>Inicio<input id="scTime" type="time"></label>
     <label>Fin<input id="scEnd" type="time"></label>
     <label>Temp.<input id="scTemp" type="number" min="5" max="35" step="0.5" value="21" style="width:80px"></label>
+    <div class="chips rooms" id="scRooms"></div>
     <div class="chips" id="scDays"></div>
     <button id="scAdd">Añadir</button>
   </div>
-  <div class="alog note">Toca una sala para ver o programar su horario. Los días elegidos, a la hora de inicio: si está en ECO se activa la calefacción, todas pasan a 20° y esta sala a la temperatura elegida. A la hora de fin: si no hay otro horario en marcha, vuelve a ECO y todas a 15°. Puede tardar hasta 1 minuto.</div>
+  <div class="alog note">Toca una sala para ver su horario. Al añadir puedes elegir varias salas a la vez: se crea el mismo horario en cada una. Los días elegidos, a la hora de inicio: si está en ECO se activa la calefacción, todas pasan a 20° y las salas elegidas a su temperatura. A la hora de fin: si no hay otro horario en marcha, vuelve a ECO y todas a 15°. Puede tardar hasta 1 minuto.</div>
   </section>
   <section id="v_audit" hidden>
   <h2>Auditoría</h2>
@@ -606,22 +609,38 @@ function initChips(el) {
 }
 const chipDays = el => [...el.querySelectorAll('button.on')].map(b => +b.dataset.d);
 initChips($('scDays')); initChips($('cmDays'));
+let roomChipKey = '';
+// Rebuilt only when the room list or the selected room changes, so the periodic refresh does not wipe a selection in progress.
+function renderRoomChips(r) {
+  const key = rooms.map(x => x.base + x.name).join() + '|' + r.base;
+  if (key === roomChipKey) return;
+  roomChipKey = key;
+  const el = $('scRooms'); el.innerHTML = '';
+  for (const x of rooms) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = x.base === r.base ? 'on' : ''; b.textContent = x.name; b.dataset.base = x.base;
+    b.onclick = () => b.classList.toggle('on');
+    el.appendChild(b);
+  }
+}
 function renderSched() {
   const r = cur(), box = $('schedList');
   $('scAdd').disabled = !r || !!schedErr;
   if (!r) { box.innerHTML = ''; return; }
   $('schTitle').textContent = 'Horario · ' + r.name;
+  renderRoomChips(r);
   const mine = sched.filter(x => x.base === r.base);
   drawWeek($('schWeek'), mine, e => e.temp + '°');
   if (schedErr) { box.innerHTML = '<div class="alog"></div>'; box.firstChild.textContent = schedErr; return; }
   schedRows(box, mine, e => '🕒 ' + e.time + (e.end ? '–' + e.end : '') + ' · ' + daysText(e) + ' → ' + e.temp + '°', e => saveSched(sched.filter(x => x !== e)), 'Sin horarios para esta sala. Añade uno abajo.');
 }
 $('scAdd').onclick = () => {
-  const r = cur(), time = $('scTime').value, end = $('scEnd').value, temp = +$('scTemp').value, days = chipDays($('scDays'));
-  if (!r || !time || !end || !temp) { status('Elige hora de inicio, de fin y temperatura', true); return; }
+  const time = $('scTime').value, end = $('scEnd').value, temp = +$('scTemp').value, days = chipDays($('scDays'));
+  const chosen = [...$('scRooms').querySelectorAll('button.on')].map(b => rooms.find(x => x.base === +b.dataset.base)).filter(Boolean);
+  if (!chosen.length) { status('Elige al menos una sala', true); return; }
+  if (!time || !end || !temp) { status('Elige hora de inicio, de fin y temperatura', true); return; }
   if (end === time) { status('La hora de fin debe ser distinta del inicio', true); return; }
   if (!days.length) { status('Elige al menos un día', true); return; }
-  saveSched([...sched, { base: r.base, name: r.name, time, end, temp, days }]);
+  saveSched([...sched, ...chosen.map(x => ({ base: x.base, name: x.name, time, end, temp, days }))]);
 };
 async function saveSched(list) {
   const s = session(); if (!s) return showLogin();
