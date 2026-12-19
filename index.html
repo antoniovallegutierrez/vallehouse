@@ -100,6 +100,9 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <section id="v_portal" hidden>
   <h2>Timbre y portal</h2>
   <div class="bar"><button id="open">Abrir portal</button></div>
+  <h2>Ring to Open</h2>
+  <div class="alog" id="rtoState">Pulsa para consultar</div>
+  <div class="bar"><button id="rto" disabled>Ring to Open</button></div>
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
@@ -248,6 +251,42 @@ function logAct(a) {
   fetch(API + '/log', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ action: a }) }).catch(() => {});
 }
 
+let rto = null;
+function renderRto() {
+  const b = $('rto');
+  if (rto === null) { b.disabled = true; b.classList.remove('on'); return; }
+  b.disabled = false;
+  b.textContent = rto ? 'Ring to Open: ACTIVADO' : 'Ring to Open: desactivado';
+  b.classList.toggle('on', rto);
+  $('rtoState').textContent = rto ? 'El portal se abrirá solo cuando llamen al timbre.' : 'El portal no se abre al llamar; hay que abrirlo manualmente.';
+}
+async function loadRto() {
+  const s = session(); if (!s) return;
+  $('rtoState').textContent = 'Consultando…';
+  try {
+    const r = await fetch(API + '/rto', { headers: { authorization: 'Bearer ' + s.token } });
+    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+    const d = await r.json();
+    if (d.error) { rto = null; $('rtoState').textContent = 'No disponible: ' + d.error; return renderRto(); }
+    rto = !!d.active; renderRto();
+  } catch { $('rtoState').textContent = 'Sin conexión.'; }
+}
+$('rto').onclick = async () => {
+  if (rto === null) return;
+  const to = !rto;
+  if (!confirm(to ? '¿Activar Ring to Open? El portal se abrirá SOLO cuando llamen al timbre.' : '¿Desactivar Ring to Open?')) return;
+  const s = session(); if (!s) return showLogin();
+  $('rto').disabled = true;
+  try {
+    const r = await fetch(API + '/rto', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ active: to }) });
+    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+    const d = await r.json();
+    if (r.ok && d.ok) { rto = to; status(to ? 'Ring to Open activado' : 'Ring to Open desactivado'); }
+    else status('No se pudo cambiar: ' + (d.error || r.status), true);
+  } catch { status('Sin conexión.', true); }
+  renderRto();
+};
+
 async function loadAudit() {
   const s = session(), box = $('audit');
   box.innerHTML = 'Cargando…';
@@ -302,6 +341,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   showView(c.dataset.v);
   if (c.dataset.v === 'heating') refresh();
   if (c.dataset.v === 'audit') loadAudit();
+  if (c.dataset.v === 'portal') loadRto();
 };
 $('back').onclick = () => { showView('home'); status(''); };
 $('logout').onclick = () => { localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };
