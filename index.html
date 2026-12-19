@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Valle's House">
+<meta name="theme-color" content="#111827">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<title>Valle's House</title>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#111827;color:#f9fafb;padding:env(safe-area-inset-top) 12px 24px}
+h1{font-size:22px;margin:16px 4px 8px;display:flex;justify-content:space-between;align-items:center}
+h2{font-size:17px;margin:4px 4px 10px;color:#fb923c}
+section{margin-bottom:20px}
+button{font:inherit;border:0;border-radius:12px;cursor:pointer}
+#status{font-size:13px;color:#9ca3af;margin:0 4px 12px;min-height:18px}
+#status.err{color:#f87171}
+.room{background:#1f2937;border-radius:16px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:10px}
+.info{flex:1;min-width:0}
+.name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.temp{font-size:13px;color:#9ca3af;margin-top:2px}
+.heat{color:#fb923c}
+.sp{font-size:24px;font-weight:600;width:64px;text-align:center}
+.sp.pending{color:#fbbf24}
+.btn{width:44px;height:44px;background:#374151;color:#fff;font-size:24px}
+.btn:active{background:#4b5563}
+.bar{display:flex;gap:10px;margin-bottom:14px}
+.bar button{flex:1;padding:12px;background:#1f2937;color:#d1d5db}
+.bar button.on{background:#2563eb;color:#fff}
+#login{background:#1f2937;border-radius:16px;padding:16px;margin-top:20px}
+#login input{width:100%;padding:12px;margin:6px 0 12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font-size:16px}
+#login button{width:100%;padding:14px;background:#2563eb;color:#fff;font-weight:600}
+.small{background:none;color:#9ca3af;font-size:14px;padding:6px}
+</style>
+</head>
+<body>
+<h1>Valle's House <button class="small" id="refresh" hidden>↻</button></h1>
+<div id="status"></div>
+<form id="login" hidden>
+  <label>ID del módulo<input id="did" inputmode="numeric" autocomplete="username" required></label>
+  <label>Contraseña<input id="dpw" type="password" autocomplete="current-password" required></label>
+  <button>Entrar</button>
+</form>
+<div id="main" hidden>
+  <section id="heating">
+  <h2>Calefacción</h2>
+  <div class="bar"><button id="home">En casa</button><button id="away">Ausente (eco)</button></div>
+  <div id="rooms"></div>
+  </section>
+  <button class="small" id="logout">Cerrar sesión</button>
+</div>
+<script>
+const SERVER = 'https://oulitev2.ouman.net';
+const PV = 85, ECO = 23, STEP = 0.5;
+const $ = id => document.getElementById(id);
+let sock = null, nextId = 1, pending = {}, rooms = [], timers = {}, eco = 0, connecting = null;
+
+function status(msg, err) { $('status').textContent = msg || ''; $('status').className = err ? 'err' : ''; }
+function creds() { try { return JSON.parse(localStorage.getItem('uhome') || 'null'); } catch { return null; } }
+
+async function hmacHex(key, msg) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', k, enc.encode(msg));
+  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function connect() {
+  if (sock && sock.connected) return Promise.resolve();
+  if (connecting) return connecting;
+  const c = creds();
+  connecting = (async () => {
+    const date = new Date().toISOString();
+    const hmac = await hmacHex(c.pw, `${SERVER};${c.id};${date}`);
+    if (sock) sock.close();
+    sock = io(SERVER, { transports: ['websocket'], auth: { deviceid: c.id, date, hmac }, forceNew: true, reconnection: false });
+    sock.on('message', m => {
+      const r = JSON.parse(m), p = pending[r.id];
+      if (!p) return;
+      delete pending[r.id]; clearTimeout(p.t);
+      r.error ? p.rej(new Error(JSON.stringify(r.error))) : p.res(r.result);
+    });
+    await new Promise((res, rej) => {
+      sock.once('connect', res);
+      sock.once('connect_error', e => rej(new Error('login')));
+      setTimeout(() => rej(new Error('timeout')), 15000);
+    });
+  })().finally(() => { connecting = null; });
+  return connecting;
+}
+
+function call(method, params) {
+  return new Promise((res, rej) => {
+    const id = nextId++;
+    pending[id] = { res, rej, t: setTimeout(() => { delete pending[id]; rej(new Error('timeout')); }, 10000) };
+    sock.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+  });
+}
+async function read(ids) {
+  await connect();
+  const r = await call('read', { objects: ids.map(i => ({ id: String(i), properties: { [PV]: {} } })) });
+  const out = {};
+  for (const o of r.objects) out[o.id] = o.properties[PV] ? o.properties[PV].value : undefined;
+  return out;
+}
+async function write(vals) {
+  await connect();
+  await call('write', { objects: Object.entries(vals).map(([id, v]) => ({ id: String(id), properties: { [PV]: { value: v } } })) });
+}
+
+async function discover() {
+  const s = await read([38]);
+  const ctrls = [0, 1, 2, 3].filter(c => s['38'] & (1 << c));
+  const tp = await read(ctrls.map(c => 60 + 500 * c + 3));
+  rooms = [];
+  for (const c of ctrls) for (let k = 0; k < 12; k++)
+    if (tp[60 + 500 * c + 3] & (1 << k)) rooms.push({ base: 80 + 500 * c + 40 * k });
+}
+
+async function refresh() {
+  status('Actualizando…');
+  try {
+    if (!rooms.length) await discover();
+    const ids = [ECO];
+    for (const r of rooms) ids.push(r.base + 7, r.base + 8, r.base + 11, r.base + 15, r.base + 25, r.base + 29);
+    const v = await read(ids);
+    eco = Number(v[ECO]);
+    for (const r of rooms) {
+      Object.assign(r, { min: +v[r.base + 7], max: +v[r.base + 8], temp: +v[r.base + 25],
+        demand: +v[r.base + 15] > 0, name: String(v[r.base + 29] || 'Sala').trim() });
+      if (!timers[r.base]) r.sp = +v[r.base + 11];
+    }
+    render();
+    status('Actualizado ' + new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }));
+  } catch (e) {
+    if (e.message === 'login') { status('ID o contraseña incorrectos', true); showLogin(); }
+    else status('Sin conexión con el servidor. Pulsa ↻ para reintentar.', true);
+  }
+}
+
+function render() {
+  $('home').classList.toggle('on', eco !== 1);
+  $('away').classList.toggle('on', eco === 1);
+  const box = $('rooms'); box.innerHTML = '';
+  for (const r of rooms) {
+    const d = document.createElement('div'); d.className = 'room';
+    d.innerHTML = `<div class="info"><div class="name"></div><div class="temp">${r.temp.toFixed(1)}°C ahora${r.demand ? ' · <span class="heat">calentando</span>' : ''}</div></div>
+      <button class="btn">−</button><div class="sp${timers[r.base] ? ' pending' : ''}">${r.sp.toFixed(1)}</div><button class="btn">+</button>`;
+    d.querySelector('.name').textContent = r.name;
+    const [minus, plus] = d.querySelectorAll('.btn');
+    minus.onclick = () => change(r, -STEP);
+    plus.onclick = () => change(r, STEP);
+    box.appendChild(d);
+  }
+}
+
+function change(r, delta) {
+  const lo = r.min > 0 ? r.min : 5, hi = r.max > 0 ? r.max : 35;
+  r.sp = Math.min(hi, Math.max(lo, Math.round((r.sp + delta) / STEP) * STEP));
+  clearTimeout(timers[r.base]);
+  timers[r.base] = setTimeout(async () => {
+    try { await write({ [r.base + 11]: r.sp }); status('Guardado: ' + r.name + ' ' + r.sp.toFixed(1) + '°'); }
+    catch { status('No se pudo guardar el cambio', true); }
+    delete timers[r.base]; render();
+  }, 900);
+  render();
+}
+
+async function setEco(v) {
+  try { await write({ [ECO]: v }); eco = v; render(); status(v ? 'Modo ausente activado' : 'Modo en casa activado'); }
+  catch { status('No se pudo cambiar el modo', true); }
+}
+
+function showLogin() { $('login').hidden = false; $('main').hidden = true; $('refresh').hidden = true; }
+function showMain() { $('login').hidden = true; $('main').hidden = false; $('refresh').hidden = false; refresh(); }
+
+$('login').onsubmit = e => {
+  e.preventDefault();
+  localStorage.setItem('uhome', JSON.stringify({ id: $('did').value.trim(), pw: $('dpw').value }));
+  rooms = []; if (sock) { sock.close(); sock = null; }
+  showMain();
+};
+$('logout').onclick = () => { localStorage.removeItem('uhome'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };
+$('refresh').onclick = refresh;
+$('home').onclick = () => setEco(0);
+$('away').onclick = () => setEco(1);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (sock) sock.close(); sock = null; }
+  else if (creds()) refresh();
+});
+setInterval(() => { if (!document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
+creds() ? showMain() : showLogin();
+</script>
+</body>
+</html>
