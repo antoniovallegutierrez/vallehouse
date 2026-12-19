@@ -99,6 +99,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .orb.on{background:radial-gradient(circle at 30% 25%,#fbbf24,#c2410c);animation:pulse 2s infinite}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 4px rgba(251,191,36,.25),0 0 30px rgba(251,146,60,.6)}50%{box-shadow:0 0 0 14px rgba(251,191,36,.08),0 0 55px rgba(251,146,60,.9)}}
 .orb:disabled{opacity:.5}
+#sbBot{width:100%;padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit;margin:8px 0 12px}
 .alog.row{display:flex;justify-content:space-between;align-items:center}
 #cmForm{flex-wrap:wrap;gap:8px}
 #cmForm input{padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit}
@@ -119,6 +120,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <div class="cards">
     <button class="card" data-v="heating"><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y modos</div></button>
     <button class="card" data-v="portal"><div class="ic">🔔</div><div class="t">Timbre</div><div class="d">Portal y modo continuo</div></button>
+    <button class="card" data-v="switchbot"><div class="ic">SB</div><div class="t">SwitchBot</div><div class="d">Accionar el pulsador</div></button>
     <button class="card" data-v="sched"><div class="ic">🕒</div><div class="t">Horarios</div><div class="d">Programar la calefacción</div></button>
     <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
@@ -178,6 +180,15 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   </div>
   <h2>Historial</h2>
   <div id="history">Cargando…</div>
+  </section>
+  <section id="v_switchbot" hidden>
+  <h2>SwitchBot</h2>
+  <div class="alog">Se usa la duración configurada en SwitchBot, actualmente 2 segundos. La app no cambia ese ajuste.</div>
+  <label for="sbBot">Pulsador</label>
+  <select id="sbBot" disabled></select>
+  <button class="small" id="sbRefresh">Actualizar dispositivos</button>
+  <div class="bigbtns"><button id="sbPress" class="orb" disabled><span>Pulsar Bot</span></button></div>
+  <div class="alog" id="sbState" role="status" aria-live="polite">Selecciona un pulsador.</div>
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
@@ -365,6 +376,7 @@ function showView(v) {
   $('v_portal').hidden = v !== 'portal';
   $('v_audit').hidden = v !== 'audit';
   $('v_sched').hidden = v !== 'sched';
+  $('v_switchbot').hidden = v !== 'switchbot';
   $('back').hidden = v === 'home';
   $('refresh').hidden = v !== 'heating';
 }
@@ -390,6 +402,56 @@ async function api(path, opts = {}) {
   if (!r.ok || d.error) throw new Error(d.error || r.status);
   return d;
 }
+let bots = [], sbBusy = false, sbLoading = false;
+function renderBots() {
+  const bot = bots.find(b => b.deviceId === $('sbBot').value);
+  $('sbBot').disabled = sbBusy || sbLoading || !bots.length;
+  $('sbRefresh').disabled = sbBusy || sbLoading;
+  $('sbPress').disabled = sbBusy || sbLoading || !bot || !bot.cloud;
+  $('sbPress').textContent = sbBusy ? 'Enviando…' : 'Pulsar Bot';
+}
+function selectBot() {
+  const bot = bots.find(b => b.deviceId === $('sbBot').value);
+  $('sbState').textContent = !bot ? 'No hay pulsadores Bot en esta cuenta.' : bot.cloud
+    ? 'Listo para enviar una pulsación. Se pedirá confirmación.'
+    : 'Activa el servicio en la nube del Bot y vincúlalo a tu Hub en SwitchBot.';
+  renderBots();
+}
+async function loadBots() {
+  if (sbBusy || sbLoading) return;
+  sbLoading = true; bots = []; $('sbBot').innerHTML = ''; renderBots();
+  $('sbState').textContent = 'Buscando pulsadores…';
+  try {
+    bots = (await api('/switchbot')).bots || [];
+    for (const b of bots) {
+      const option = document.createElement('option');
+      option.value = b.deviceId; option.textContent = b.name + (b.cloud ? '' : ' (sin nube)');
+      $('sbBot').appendChild(option);
+    }
+    const available = bots.find(b => b.cloud);
+    if (available) $('sbBot').value = available.deviceId;
+    selectBot();
+  } catch (e) { if (e.message !== 'login') $('sbState').textContent = 'No disponible: ' + e.message; }
+  finally { sbLoading = false; renderBots(); }
+}
+$('sbBot').onchange = selectBot;
+$('sbRefresh').onclick = loadBots;
+$('sbPress').onclick = async () => {
+  const bot = bots.find(b => b.deviceId === $('sbBot').value);
+  if (sbBusy || sbLoading || !bot?.cloud) return;
+  if (!confirm('¿Enviar una pulsación a "' + bot.name + '"? Se usará la duración configurada en SwitchBot.')) return;
+  sbBusy = true; renderBots(); $('sbState').textContent = 'Enviando pulsación…';
+  try {
+    await api('/switchbot/press', { method: 'POST', body: JSON.stringify({ deviceId: bot.deviceId }) });
+    $('sbState').textContent = 'Orden enviada a SwitchBot. Comprueba que el Bot ha pulsado.';
+  } catch (e) {
+    if (e.message !== 'login') $('sbState').textContent = 'No se pudo confirmar: ' + e.message + '. Comprueba el Bot antes de repetir.';
+  } finally {
+    await new Promise(r => setTimeout(r, 2200));
+    sbBusy = false; renderBots();
+  }
+};
+
 let cm = null, cms = [];
 function renderCm() {
   const b = $('cm');
@@ -562,6 +624,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'audit') loadAudit();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'sched') loadSched();
+  if (c.dataset.v === 'switchbot') loadBots();
 };
 $('back').onclick = () => { showView('home'); status(''); };
 $('logout').onclick = () => { localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };

@@ -1,7 +1,7 @@
 // Valle's House: usuarios, claves de Uponor y apertura del Nuki Opener.
-// Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN. Binding KV obligatorio: AUDIT.
+// Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET. Binding KV obligatorio: AUDIT.
 const ORIGIN = 'https://antoniovallegutierrez.github.io';
-const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'POST,OPTIONS' };
+const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { ...cors, 'content-type': 'application/json' } });
 
 // USERS = "antonio:clave1,maria:clave2,..." (sin comas dentro de las claves)
@@ -170,6 +170,37 @@ async function runCmSchedules(env) {
     try { await logAct(env, 'robot', 'error en horario del modo continuo: ' + (e.message || e)); } catch {}
   }
 }
+async function switchbotRequest(env, path, body) {
+  if (!env.SWITCHBOT_TOKEN || !env.SWITCHBOT_SECRET) throw new Error('Configura SWITCHBOT_TOKEN y SWITCHBOT_SECRET en Cloudflare');
+  const enc = new TextEncoder(), t = String(Date.now()), nonce = crypto.randomUUID();
+  const key = await crypto.subtle.importKey('raw', enc.encode(env.SWITCHBOT_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, enc.encode(env.SWITCHBOT_TOKEN + t + nonce));
+  let r, d;
+  try {
+    r = await fetch('https://api.switch-bot.com/v1.1' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: env.SWITCHBOT_TOKEN, sign: btoa(String.fromCharCode(...new Uint8Array(signature))), t, nonce, 'content-type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(10000)
+    });
+    d = await r.json();
+  } catch { throw new Error('Sin respuesta de SwitchBot'); }
+  if (!r.ok) throw new Error('SwitchBot HTTP ' + r.status);
+  if (d.statusCode !== 100) {
+    const errors = { 151: 'tipo de dispositivo no válido', 152: 'Bot no encontrado', 160: 'orden no compatible', 161: 'Bot sin conexión', 171: 'Hub sin conexión', 190: 'error del dispositivo o de la orden' };
+    throw new Error('SwitchBot: ' + (errors[d.statusCode] || 'respuesta no válida'));
+  }
+  return d.body;
+}
+
+async function switchbotBots(env) {
+  const d = await switchbotRequest(env, '/devices');
+  if (!Array.isArray(d?.deviceList)) throw new Error('Lista de SwitchBot no válida');
+  return d.deviceList.filter(b => b.deviceType === 'Bot').map(b => ({
+    deviceId: b.deviceId, name: String(b.deviceName || 'Bot').slice(0, 80), cloud: b.enableCloudService === true
+  }));
+}
+
 async function check(req, env) {
   const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
   const i = t.indexOf('.');
@@ -193,6 +224,28 @@ export default {
       }
       const user = await check(req, env);
       if (!user) return json({ error: 'login' }, 401);
+      if (path === '/switchbot' || path === '/switchbot/press') {
+        if (req.method !== (path === '/switchbot' ? 'GET' : 'POST')) return json({ error: 'método no permitido' }, 405);
+        try {
+          if (path === '/switchbot') return json({ bots: await switchbotBots(env) });
+          let body;
+          try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
+          if (typeof body?.deviceId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(body.deviceId)) return json({ error: 'Bot no válido' }, 400);
+          const bot = (await switchbotBots(env)).find(b => b.deviceId === body.deviceId);
+          if (!bot) return json({ error: 'Bot no encontrado en tu cuenta' }, 404);
+          if (!bot.cloud) return json({ error: 'Activa el servicio en la nube del Bot y vincúlalo a tu Hub en SwitchBot' }, 409);
+          const devicePath = '/devices/' + encodeURIComponent(bot.deviceId);
+          const state = await switchbotRequest(env, devicePath + '/status');
+          if (state?.deviceMode !== 'pressMode') return json({ error: 'El Bot debe estar en modo de prensa en SwitchBot' }, 409);
+          // A retry after an uncertain response could trigger a second physical press.
+          await switchbotRequest(env, devicePath + '/commands', { command: 'press', parameter: 'default', commandType: 'command' });
+          await logAct(env, user, 'envió una pulsación a SwitchBot: ' + bot.name);
+          return json({ ok: true });
+        } catch (e) {
+          if (path === '/switchbot/press') await logAct(env, user, 'no se confirmó la pulsación de SwitchBot: ' + e.message);
+          return json({ error: e.message }, 502);
+        }
+      }
       if (path === '/open') {
         const h = { authorization: 'Bearer ' + env.NUKI_TOKEN, 'content-type': 'application/json', accept: 'application/json' };
         const l = await fetch('https://api.nuki.io/smartlock', { headers: h });
