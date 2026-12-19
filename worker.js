@@ -23,10 +23,12 @@ async function sign(env, user) {
 }
 
 async function logAct(env, user, action) {
-  if (!env.AUDIT) return;
-  const a = JSON.parse(await env.AUDIT.get('log') || '[]');
-  a.push({ ts: new Date().toISOString(), user, action: String(action).slice(0, 140) });
-  await env.AUDIT.put('log', JSON.stringify(a.slice(-500)));
+  try {
+    if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
+    const a = JSON.parse(await env.AUDIT.get('log') || '[]');
+    a.push({ ts: new Date().toISOString(), user, action: String(action).slice(0, 140) });
+    await env.AUDIT.put('log', JSON.stringify(a.slice(-500)));
+  } catch {}
 }
 
 async function check(req, env) {
@@ -71,7 +73,7 @@ export default {
       }
       if (path === '/audit') {
         if (user !== 'antonio') return json({ error: 'solo el administrador' }, 403);
-        if (!env.AUDIT) return json({ error: 'auditoría no configurada: falta el KV AUDIT' }, 500);
+        if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return json({ error: 'auditoría no configurada: AUDIT debe ser un KV, no un Secret' }, 500);
         const a = JSON.parse(await env.AUDIT.get('log') || '[]');
         return json({ entries: a.reverse() });
       }
