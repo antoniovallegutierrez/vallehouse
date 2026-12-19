@@ -149,13 +149,13 @@ async function nukiOpener(env) {
   return { h, op };
 }
 
-// Opener actions: 3 open, 6 continuous mode on, 7 continuous mode off.
+// Opener actions per the Web API docs: 3 open, 6/7 continuous mode on/off. Nuki's error body is kept in the
+// thrown message because a bare 400 gives no hint why the device rejected the action.
 async function nukiAction(env, action) {
   const { h, op } = await nukiOpener(env);
   const r = await fetch(`https://api.nuki.io/smartlock/${op.smartlockId}/action`, { method: 'POST', headers: h, body: JSON.stringify({ action }) });
-  if (!r.ok) throw new Error('Nuki ' + r.status);
+  if (!r.ok) { const t = (await r.text().catch(() => '')).slice(0, 150); throw new Error('Nuki ' + r.status + (t ? ': ' + t : '')); }
 }
-
 async function runCmSchedules(env) {
   try {
     if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
@@ -264,7 +264,7 @@ export default {
           catch (e) { return json({ error: e.message }, 502); }
         }
         const { active } = await req.json();
-        try { await nukiAction(env, active ? 6 : 7); } catch (e) { return json({ error: e.message }, 502); }
+        try { await nukiAction(env, active ? 6 : 7); } catch (e) { await logAct(env, user, 'error modo continuo: ' + e.message); return json({ error: e.message }, 502); }
         await logAct(env, user, active ? 'activó el modo continuo' : 'desactivó el modo continuo');
         return json({ ok: true });
       }
