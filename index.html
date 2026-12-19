@@ -70,6 +70,13 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 #schedForm button{padding:12px 18px;background:linear-gradient(135deg,#f97316,#f59e0b);color:#fff;font-weight:700;border-radius:12px}
 #schedForm button:disabled{opacity:.4}
 #schedForm label{display:flex;flex-direction:column;font-size:12px;color:#9ca3af;gap:2px}
+.schh{margin-top:20px}
+.tl{position:relative;height:6px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:8px}
+.tl.big{height:30px;border-radius:10px;margin:0}
+.tl .seg{position:absolute;top:0;bottom:0;background:linear-gradient(90deg,#f97316,#f59e0b);border-radius:4px;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.tl .now{position:absolute;top:0;bottom:0;width:2px;background:#93c5fd}
+.tlh{display:flex;justify-content:space-between;font-size:11px;color:#9ca3af;margin:4px 2px 10px}
+.note{font-size:13px;color:#9ca3af}
 .alog{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-size:14px}
 .alog .w{color:#9ca3af;font-size:12px;margin-bottom:2px}
 .dialwrap{display:flex;flex-direction:column;align-items:center;margin:4px 0 16px}
@@ -118,10 +125,9 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <section id="v_home">
   <h2>Módulos</h2>
   <div class="cards">
-    <button class="card" data-v="heating"><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y modos</div></button>
+    <button class="card" data-v="heating"><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
     <button class="card" data-v="portal"><div class="ic">🔔</div><div class="t">Timbre</div><div class="d">Portal y modo continuo</div></button>
-    <button class="card" data-v="switchbot"><div class="ic">SB</div><div class="t">SwitchBot</div><div class="d">Accionar el pulsador</div></button>
-    <button class="card" data-v="sched"><div class="ic">🕒</div><div class="t">Horarios</div><div class="d">Programar la calefacción</div></button>
+    <button class="card" data-v="switchbot"><div class="ic">❄️</div><div class="t">Aire acondicionado</div><div class="d">Pulsar el botón del aire</div></button>
     <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
   </div>
@@ -148,18 +154,17 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
     <div class="dbtns"><button class="btn" id="dminus">−</button><button class="btn" id="dplus">+</button></div>
   </div>
   <div id="rooms"></div>
-  </section>
-  <section id="v_sched" hidden>
-  <h2>Horarios de calefacción</h2>
-  <div class="alog">Cada día, a la hora de inicio: si está en ECO se activa la calefacción, todas pasan a 20° y esta habitación a la temperatura elegida. A la hora de fin: si no hay otro horario en marcha, vuelve a ECO y todas a 15°. Puede tardar hasta 1 minuto.</div>
-  <div id="schedList">Cargando…</div>
+  <h2 id="schTitle" class="schh">Horario</h2>
+  <div class="tl big" id="schBar"></div>
+  <div class="tlh"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div>
+  <div id="schedList"></div>
   <div class="room" id="schedForm">
-    <select id="scRoom"></select>
     <label>Inicio<input id="scTime" type="time"></label>
     <label>Fin<input id="scEnd" type="time"></label>
-    <input id="scTemp" type="number" min="5" max="35" step="0.5" value="21">
+    <label>Temp.<input id="scTemp" type="number" min="5" max="35" step="0.5" value="21" style="width:80px"></label>
     <button id="scAdd">Añadir</button>
   </div>
+  <div class="alog note">Toca una sala para ver o programar su horario. Cada día, a la hora de inicio: si está en ECO se activa la calefacción, todas pasan a 20° y esta sala a la temperatura elegida. A la hora de fin: si no hay otro horario en marcha, vuelve a ECO y todas a 15°. Puede tardar hasta 1 minuto.</div>
   </section>
   <section id="v_audit" hidden>
   <h2>Auditoría</h2>
@@ -167,8 +172,8 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   </section>
   <section id="v_portal" hidden>
   <div class="bigbtns">
-    <button id="open" class="orb"><span class="oi">🔓</span><span>Abrir portal</span></button>
     <button id="cm" class="orb off" disabled><span class="oi">🔁</span><span id="cmTxt">Modo continuo</span></button>
+    <button id="open" class="orb"><span class="oi">🔓</span><span>Abrir portal</span></button>
   </div>
   <div class="alog" id="cmState">Consultando…</div>
   <h2>Programar modo continuo</h2>
@@ -182,12 +187,12 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <div id="history">Cargando…</div>
   </section>
   <section id="v_switchbot" hidden>
-  <h2>SwitchBot</h2>
+  <h2>Aire acondicionado</h2>
   <div class="alog">Se usa la duración configurada en SwitchBot, actualmente 2 segundos. La app no cambia ese ajuste.</div>
   <label for="sbBot">Pulsador</label>
   <select id="sbBot" disabled></select>
   <button class="small" id="sbRefresh">Actualizar dispositivos</button>
-  <div class="bigbtns"><button id="sbPress" class="orb" disabled><span>Pulsar Bot</span></button></div>
+  <div class="bigbtns"><button id="sbPress" class="orb" disabled><span class="oi">❄️</span><span id="sbTxt">Pulsar</span></button></div>
   <div class="alog" id="sbState" role="status" aria-live="polite">Selecciona un pulsador.</div>
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
@@ -316,12 +321,14 @@ function render() {
   for (const r of rooms) {
     const d = document.createElement('button');
     d.className = 'rcard' + (c && r.base === c.base ? ' sel' : '');
-    d.innerHTML = `<div class="name"></div><div class="temp">${r.temp.toFixed(1)}° → <b>${r.sp.toFixed(1)}°</b>${r.demand ? ' 🔥' : ''}</div>`;
+    d.innerHTML = `<div class="name"></div><div class="temp">${r.temp.toFixed(1)}° → <b>${r.sp.toFixed(1)}°</b>${r.demand ? ' 🔥' : ''}</div><div class="tl"></div>`;
     d.querySelector('.name').textContent = r.name;
     d.onclick = () => { sel = r.base; render(); };
+    drawBar(d.querySelector('.tl'), r.base, false);
     box.appendChild(d);
   }
   drawDial();
+  renderSched();
 }
 function setSp(r, v) {
   const lo = r.min > 0 ? r.min : 5, hi = r.max > 0 ? r.max : 35;
@@ -375,7 +382,6 @@ function showView(v) {
   $('v_heating').hidden = v !== 'heating';
   $('v_portal').hidden = v !== 'portal';
   $('v_audit').hidden = v !== 'audit';
-  $('v_sched').hidden = v !== 'sched';
   $('v_switchbot').hidden = v !== 'switchbot';
   $('back').hidden = v === 'home';
   $('refresh').hidden = v !== 'heating';
@@ -408,7 +414,7 @@ function renderBots() {
   $('sbBot').disabled = sbBusy || sbLoading || !bots.length;
   $('sbRefresh').disabled = sbBusy || sbLoading;
   $('sbPress').disabled = sbBusy || sbLoading || !bot || !bot.cloud;
-  $('sbPress').textContent = sbBusy ? 'Enviando…' : 'Pulsar Bot';
+  $('sbTxt').textContent = sbBusy ? 'Enviando…' : 'Pulsar';
 }
 function selectBot() {
   const bot = bots.find(b => b.deviceId === $('sbBot').value);
@@ -520,39 +526,52 @@ async function loadHistory() {
   } catch { box.textContent = 'Sin conexión.'; }
 }
 
-let sched = [];
+let sched = [], schedErr = 'Cargando horarios…';
 async function loadSched() {
-  const s = session();
-  $('schedList').textContent = 'Cargando…';
-  try {
-    const r = await fetch(API + '/sched', { headers: { authorization: 'Bearer ' + s.token } });
-    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
-    const d = await r.json();
-    if (d.error) { $('schedList').textContent = 'No disponible: ' + d.error; return; }
-    sched = d.entries || [];
-    renderSched();
-  } catch { $('schedList').textContent = 'Sin conexión.'; }
-  if (!rooms.length) { try { await refresh(); } catch {} }
-  const sel = $('scRoom'); sel.innerHTML = '';
-  for (const r of rooms) if (r.name) { const o = document.createElement('option'); o.value = r.base; o.textContent = r.name; sel.appendChild(o); }
-  $('scAdd').disabled = !sel.options.length;
+  try { sched = (await api('/sched')).entries || []; schedErr = ''; }
+  catch (e) { if (e.message === 'login') return; schedErr = 'Horarios no disponibles: ' + e.message; }
+  render();
+}
+const hm2m = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+// A schedule without an end time is drawn as a short mark; one that crosses midnight is split in two.
+function segs(e) {
+  const s = hm2m(e.time);
+  if (!e.end) return [[s, Math.min(1440, s + 20)]];
+  const f = hm2m(e.end);
+  return f > s ? [[s, f]] : [[s, 1440], [0, f]];
+}
+function drawBar(el, base, labels) {
+  el.innerHTML = '';
+  for (const e of sched.filter(x => x.base === base)) for (const [a, b] of segs(e)) {
+    const d = document.createElement('div'); d.className = 'seg';
+    d.style.left = a / 14.4 + '%'; d.style.width = Math.max(0.8, (b - a) / 14.4) + '%';
+    if (labels && b - a >= 90) d.textContent = e.temp + '°';
+    el.appendChild(d);
+  }
+  const n = document.createElement('div'), t = new Date(); n.className = 'now';
+  n.style.left = (t.getHours() * 60 + t.getMinutes()) / 14.4 + '%';
+  el.appendChild(n);
 }
 function renderSched() {
-  const box = $('schedList'); box.innerHTML = '';
-  if (!sched.length) { box.innerHTML = '<div class="alog">Sin horarios. Añade el primero abajo.</div>'; return; }
-  for (const e of [...sched].sort((a, b) => a.time.localeCompare(b.time))) {
-    const div = document.createElement('div'); div.className = 'alog';
-    div.style.display = 'flex'; div.style.justifyContent = 'space-between'; div.style.alignItems = 'center';
-    const t = document.createElement('div'); t.textContent = e.time + (e.end ? '–' + e.end : '') + ' · ' + e.name + ' → ' + e.temp + '°';
+  const r = cur(), box = $('schedList'); box.innerHTML = '';
+  $('scAdd').disabled = !r || !!schedErr;
+  if (!r) return;
+  $('schTitle').textContent = 'Horario · ' + r.name;
+  drawBar($('schBar'), r.base, true);
+  if (schedErr) { box.innerHTML = '<div class="alog"></div>'; box.firstChild.textContent = schedErr; return; }
+  const mine = sched.filter(x => x.base === r.base).sort((a, b) => a.time.localeCompare(b.time));
+  if (!mine.length) { box.innerHTML = '<div class="alog">Sin horarios para esta sala. Añade uno abajo.</div>'; return; }
+  for (const e of mine) {
+    const div = document.createElement('div'); div.className = 'alog row';
+    const t = document.createElement('div'); t.textContent = '🕒 ' + e.time + (e.end ? '–' + e.end : '') + ' → ' + e.temp + '°';
     const del = document.createElement('button'); del.className = 'small'; del.textContent = '🗑';
     del.onclick = () => saveSched(sched.filter(x => x !== e));
     div.append(t, del); box.appendChild(div);
   }
 }
 $('scAdd').onclick = () => {
-  const base = +$('scRoom').value, time = $('scTime').value, end = $('scEnd').value, temp = +$('scTemp').value;
-  const r = rooms.find(x => x.base === base);
-  if (!r || !time || !temp) { status('Elige habitación, hora y temperatura', true); return; }
+  const r = cur(), time = $('scTime').value, end = $('scEnd').value, temp = +$('scTemp').value, base = r && r.base;
+  if (!r || !time || !temp) { status('Elige hora de inicio y temperatura', true); return; }
   if (end === time) { status('La hora de fin debe ser distinta del inicio', true); return; }
   saveSched([...sched, { base, name: r.name, time, end, temp }]);
 };
@@ -563,7 +582,7 @@ async function saveSched(list) {
     const r = await fetch(API + '/sched', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ entries: list }) });
     if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
     const d = await r.json();
-    if (r.ok && d.ok) { sched = list; renderSched(); status('Horarios guardados'); }
+    if (r.ok && d.ok) { sched = list; render(); status('Horarios guardados'); }
     else status('No se pudieron guardar: ' + (d.error || r.status), true);
   } catch { status('Sin conexión.', true); }
 }
@@ -620,10 +639,9 @@ $('open').onclick = async () => {
 };
 for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   showView(c.dataset.v);
-  if (c.dataset.v === 'heating') refresh();
+  if (c.dataset.v === 'heating') { refresh(); loadSched(); }
   if (c.dataset.v === 'audit') loadAudit();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
-  if (c.dataset.v === 'sched') loadSched();
   if (c.dataset.v === 'switchbot') loadBots();
 };
 $('back').onclick = () => { showView('home'); status(''); };
