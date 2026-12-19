@@ -71,6 +71,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 #schedForm select,#schedForm input{padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit}
 #schedForm button{padding:12px 18px;background:linear-gradient(135deg,#f97316,#f59e0b);color:#fff;font-weight:700;border-radius:12px}
 #schedForm button:disabled{opacity:.4}
+#schedForm label{display:flex;flex-direction:column;font-size:12px;color:#9ca3af;gap:2px}
 .alog{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-size:14px}
 .alog .w{color:#9ca3af;font-size:12px;margin-bottom:2px}
 </style></head>
@@ -95,16 +96,17 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   </section>
   <section id="v_heating" hidden>
   <h2>Calefacción</h2>
-  <div class="bar"><button id="home">En casa</button><button id="away">Ausente (eco)</button></div>
+  <div class="bar"><button id="home">En casa (20°)</button><button id="away">ECO (15°)</button></div>
   <div id="rooms"></div>
   </section>
   <section id="v_sched" hidden>
   <h2>Horarios de calefacción</h2>
-  <div class="alog">Cada día, a la hora indicada, el servidor aplicará la temperatura (puede tardar hasta 1 minuto).</div>
+  <div class="alog">Cada día, a la hora de inicio se activa la calefacción (sale de ECO si hace falta) y la habitación pasa a la temperatura elegida; las demás no cambian. A la hora de fin vuelve a 15°. Puede tardar hasta 1 minuto.</div>
   <div id="schedList">Cargando…</div>
   <div class="room" id="schedForm">
     <select id="scRoom"></select>
-    <input id="scTime" type="time">
+    <label>Inicio<input id="scTime" type="time"></label>
+    <label>Fin<input id="scEnd" type="time"></label>
     <input id="scTemp" type="number" min="5" max="35" step="0.5" value="21">
     <button id="scAdd">Añadir</button>
   </div>
@@ -243,10 +245,21 @@ function change(r, delta) {
 }
 
 async function setEco(v) {
-  try { await write({ [ECO]: v }); eco = v; render(); status(v ? 'Modo ausente activado' : 'Modo en casa activado'); logAct(v ? 'activó el modo ausente (eco)' : 'activó el modo en casa'); }
-  catch { status('No se pudo cambiar el modo', true); }
+  const t = v ? 15 : 20;
+  status('Cambiando modo…');
+  try {
+    if (!rooms.length) await discover();
+    await write({ [ECO]: v });
+    // The module rewrites every room setpoint when the mode changes, so ours must land after it.
+    await new Promise(r => setTimeout(r, 3000));
+    const vals = {};
+    for (const r of rooms) vals[r.base + 11] = t;
+    await write(vals);
+    eco = v; for (const r of rooms) r.sp = t; render();
+    status((v ? 'Modo ECO' : 'Modo en casa') + ': todas las habitaciones a ' + t + '°');
+    logAct((v ? 'activó ECO' : 'quitó ECO') + ' (todas a ' + t + '°)');
+  } catch { status('No se pudo cambiar el modo', true); }
 }
-
 function showView(v) {
   view = v;
   $('v_home').hidden = v !== 'home';
@@ -349,17 +362,18 @@ function renderSched() {
   for (const e of [...sched].sort((a, b) => a.time.localeCompare(b.time))) {
     const div = document.createElement('div'); div.className = 'alog';
     div.style.display = 'flex'; div.style.justifyContent = 'space-between'; div.style.alignItems = 'center';
-    const t = document.createElement('div'); t.textContent = e.time + ' · ' + e.name + ' → ' + e.temp + '°';
+    const t = document.createElement('div'); t.textContent = e.time + (e.end ? '–' + e.end : '') + ' · ' + e.name + ' → ' + e.temp + '°';
     const del = document.createElement('button'); del.className = 'small'; del.textContent = '🗑';
     del.onclick = () => saveSched(sched.filter(x => x !== e));
     div.append(t, del); box.appendChild(div);
   }
 }
 $('scAdd').onclick = () => {
-  const base = +$('scRoom').value, time = $('scTime').value, temp = +$('scTemp').value;
+  const base = +$('scRoom').value, time = $('scTime').value, end = $('scEnd').value, temp = +$('scTemp').value;
   const r = rooms.find(x => x.base === base);
   if (!r || !time || !temp) { status('Elige habitación, hora y temperatura', true); return; }
-  saveSched([...sched, { base, name: r.name, time, temp }]);
+  if (end === time) { status('La hora de fin debe ser distinta del inicio', true); return; }
+  saveSched([...sched, { base, name: r.name, time, end, temp }]);
 };
 async function saveSched(list) {
   const s = session(); if (!s) return showLogin();

@@ -38,53 +38,97 @@ function hmacSha1Hex(key, msg) {
     .then(s => [...new Uint8Array(s)].map(b => b.toString(16).padStart(2, '0')).join(''));
 }
 
-// Cliente mínimo de Socket.IO v4 sobre WebSocket para escribir en el relé de Uponor.
-async function uponorWrite(env, vals) {
+// Cliente mínimo de Socket.IO v4 sobre WebSocket para el relé de Uponor.
+async function uponorSession(env) {
   const date = new Date().toISOString();
   const hmac = await hmacSha1Hex(env.UPONOR_PW, `https://oulitev2.ouman.net;${env.UPONOR_ID};${date}`);
-  const url = env.UPONOR_WS || 'wss://oulitev2.ouman.net/socket.io/?EIO=4&transport=websocket';
-  const ws = new WebSocket(url);
-  const rpc = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'write', params: { objects: Object.entries(vals).map(([id, v]) => ({ id: String(id), properties: { 85: { value: v } } })) } });
+  const ws = new WebSocket(env.UPONOR_WS || 'wss://oulitev2.ouman.net/socket.io/?EIO=4&transport=websocket');
   const auth = '40' + JSON.stringify({ deviceid: env.UPONOR_ID, date, hmac });
-  return new Promise((res, rej) => {
-    const t = setTimeout(() => { try { ws.close(); } catch {} rej(new Error('timeout')); }, 15000);
+  const pend = {};
+  let nextId = 1;
+  const close = () => { try { ws.close(); } catch {} };
+  await new Promise((res, rej) => {
+    const t = setTimeout(() => { close(); rej(new Error('timeout')); }, 15000);
     ws.addEventListener('error', () => { clearTimeout(t); rej(new Error('ws error')); });
     ws.addEventListener('message', ev => {
       const m = String(ev.data);
       try {
-        if (m === '2') { ws.send('3'); return; }
-        if (m[0] === '0') { ws.send(auth); return; }
-        if (m.startsWith('44')) { clearTimeout(t); try { ws.close(); } catch {} return rej(new Error('login')); }
-        if (m.startsWith('40')) { ws.send('42' + JSON.stringify(['message', rpc])); return; }
+        if (m === '2') return ws.send('3');
+        if (m[0] === '0') return ws.send(auth);
+        if (m.startsWith('44')) { clearTimeout(t); close(); return rej(new Error('login')); }
+        if (m.startsWith('40')) { clearTimeout(t); return res(); }
         if (m.startsWith('42')) {
-          const payload = JSON.parse(m.slice(2));
-          if (payload[0] !== 'message') return;
-          clearTimeout(t); try { ws.close(); } catch {}
-          const r = JSON.parse(payload[1]);
-          r.error ? rej(new Error(JSON.stringify(r.error))) : res(r.result);
+          const p = JSON.parse(m.slice(2));
+          if (p[0] !== 'message') return;
+          const r = JSON.parse(p[1]), q = pend[r.id];
+          if (!q) return;
+          delete pend[r.id];
+          r.error ? q.rej(new Error(JSON.stringify(r.error))) : q.res(r.result);
         }
-      } catch (e) { clearTimeout(t); try { ws.close(); } catch {} rej(e); }
+      } catch (e) { clearTimeout(t); rej(e); }
     });
   });
+  const call = (method, params) => new Promise((res, rej) => {
+    const id = nextId++;
+    pend[id] = { res, rej };
+    setTimeout(() => { if (pend[id]) { delete pend[id]; rej(new Error('timeout')); } }, 10000);
+    ws.send('42' + JSON.stringify(['message', JSON.stringify({ jsonrpc: '2.0', id, method, params })]));
+  });
+  const read = async ids => {
+    const r = await call('read', { objects: ids.map(i => ({ id: String(i), properties: { 85: {} } })) });
+    const out = {};
+    for (const o of r.objects) out[o.id] = o.properties[85] ? o.properties[85].value : undefined;
+    return out;
+  };
+  const write = vals => call('write', { objects: Object.entries(vals).map(([id, v]) => ({ id: String(id), properties: { 85: { value: v } } })) });
+  return { read, write, close };
 }
 
+async function roomBases(up) {
+  const s = await up.read([38]);
+  const ctrls = [0, 1, 2, 3].filter(c => s['38'] & (1 << c));
+  const tp = await up.read(ctrls.map(c => 60 + 500 * c + 3));
+  const out = [];
+  for (const c of ctrls) for (let k = 0; k < 12; k++) if (tp[60 + 500 * c + 3] & (1 << k)) out.push(80 + 500 * c + 40 * k);
+  return out;
+}
+
+const ECO_TEMP = 15;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 async function runSchedules(env) {
+  let up;
   try {
     if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
     const sched = JSON.parse(await env.AUDIT.get('sched') || '[]');
-    if (!sched.length) return;
     const now = new Date().toLocaleString('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false });
-    const due = sched.filter(s => s.time === now);
-    if (!due.length) return;
-    const vals = {};
-    for (const s of due) vals[s.base + 11] = s.temp;
-    await uponorWrite(env, vals);
-    await logAct(env, 'robot', 'aplicó horario: ' + due.map(s => s.name + ' ' + s.temp + '°').join(', '));
+    const starts = sched.filter(s => s.time === now), ends = sched.filter(s => s.end === now);
+    if (!starts.length && !ends.length) return;
+    up = await uponorSession(env);
+    let vals = {};
+    for (const s of ends) vals[s.base + 11] = ECO_TEMP;
+    for (const s of starts) vals[s.base + 11] = s.temp;
+    let leftEco = false;
+    if (starts.length && Number((await up.read([23]))['23']) === 1) {
+      // Leaving ECO makes the module overwrite every room setpoint, so the other rooms get their previous values back.
+      const bases = await roomBases(up);
+      const prev = await up.read(bases.map(b => b + 11));
+      await up.write({ 23: 0 });
+      await sleep(Number(env.MODE_DELAY_MS ?? 3000));
+      const all = {};
+      for (const b of bases) all[b + 11] = Number(prev[b + 11]);
+      vals = Object.assign(all, vals);
+      leftEco = true;
+    }
+    await up.write(vals);
+    const txt = [...starts.map(s => 'inicio ' + s.name + ' ' + s.temp + '°'), ...ends.map(s => 'fin ' + s.name + ' ' + ECO_TEMP + '°')].join(', ');
+    await logAct(env, 'robot', 'horario: ' + txt + (leftEco ? ' (quitó ECO)' : ''));
   } catch (e) {
     try { await logAct(env, 'robot', 'error al aplicar el horario: ' + (e.message || e)); } catch {}
+  } finally {
+    if (up) up.close();
   }
 }
-
 async function check(req, env) {
   const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
   const i = t.indexOf('.');
@@ -150,8 +194,9 @@ export default {
         if (req.method === 'GET') return json({ entries: JSON.parse(await env.AUDIT.get('sched') || '[]') });
         const { entries } = await req.json();
         if (!Array.isArray(entries) || entries.length > 50) return json({ error: 'datos no válidos' }, 400);
-        const clean = entries.filter(e => Number.isInteger(e.base) && /^([01]\d|2[0-3]):[0-5]\d$/.test(e.time || '') && typeof e.temp === 'number' && e.temp >= 5 && e.temp <= 35)
-          .map(e => ({ base: e.base, name: String(e.name || '').slice(0, 30), time: e.time, temp: Math.round(e.temp * 2) / 2 }));
+        const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+        const clean = entries.filter(e => Number.isInteger(e.base) && hm.test(e.time || '') && (!e.end || hm.test(e.end)) && typeof e.temp === 'number' && e.temp >= 5 && e.temp <= 35)
+          .map(e => ({ base: e.base, name: String(e.name || '').slice(0, 30), time: e.time, end: e.end || '', temp: Math.round(e.temp * 2) / 2 }));
         await env.AUDIT.put('sched', JSON.stringify(clean));
         await logAct(env, user, 'actualizó los horarios (' + clean.length + ')');
         return json({ ok: true });
