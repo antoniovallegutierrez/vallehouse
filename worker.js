@@ -93,8 +93,18 @@ async function roomBases(up) {
   return out;
 }
 
-const ECO_TEMP = 15;
+const ECO_TEMP = 15, HOME_TEMP = 20;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const inRange = (s, now) => s.end && (s.time < s.end ? now >= s.time && now < s.end : now >= s.time || now < s.end);
+
+async function setMode(up, env, eco, overrides) {
+  await up.write({ 23: eco ? 1 : 0 });
+  // The module rewrites every room setpoint when the mode changes, so ours must land after it.
+  await sleep(Number(env.MODE_DELAY_MS ?? 3000));
+  const vals = {};
+  for (const b of await roomBases(up)) vals[b + 11] = eco ? ECO_TEMP : HOME_TEMP;
+  await up.write(Object.assign(vals, overrides));
+}
 
 async function runSchedules(env) {
   let up;
@@ -105,24 +115,25 @@ async function runSchedules(env) {
     const starts = sched.filter(s => s.time === now), ends = sched.filter(s => s.end === now);
     if (!starts.length && !ends.length) return;
     up = await uponorSession(env);
-    let vals = {};
-    for (const s of ends) vals[s.base + 11] = ECO_TEMP;
-    for (const s of starts) vals[s.base + 11] = s.temp;
-    let leftEco = false;
-    if (starts.length && Number((await up.read([23]))['23']) === 1) {
-      // Leaving ECO makes the module overwrite every room setpoint, so the other rooms get their previous values back.
-      const bases = await roomBases(up);
-      const prev = await up.read(bases.map(b => b + 11));
-      await up.write({ 23: 0 });
-      await sleep(Number(env.MODE_DELAY_MS ?? 3000));
-      const all = {};
-      for (const b of bases) all[b + 11] = Number(prev[b + 11]);
-      vals = Object.assign(all, vals);
-      leftEco = true;
+    const eco = Number((await up.read([23]))['23']) === 1;
+    const temps = {};
+    for (const s of starts) temps[s.base + 11] = s.temp;
+    const stillActive = sched.filter(s => !ends.includes(s) && inRange(s, now));
+    let action;
+    if (starts.length) {
+      for (const s of ends) if (!(s.base + 11 in temps)) temps[s.base + 11] = HOME_TEMP;
+      if (eco) { await setMode(up, env, false, temps); action = 'quitó ECO, todas a 20° salvo '; }
+      else { await up.write(temps); action = ''; }
+      action += starts.map(s => s.name + ' ' + s.temp + '°').join(', ');
+    } else if (!stillActive.length) {
+      if (!eco) await setMode(up, env, true, {});
+      action = 'fin de ' + ends.map(s => s.name).join(', ') + ': activó ECO, todas a 15°';
+    } else {
+      const v = {}; for (const s of ends) v[s.base + 11] = HOME_TEMP;
+      await up.write(v);
+      action = 'fin de ' + ends.map(s => s.name).join(', ') + ': a 20° (sigue otro horario)';
     }
-    await up.write(vals);
-    const txt = [...starts.map(s => 'inicio ' + s.name + ' ' + s.temp + '°'), ...ends.map(s => 'fin ' + s.name + ' ' + ECO_TEMP + '°')].join(', ');
-    await logAct(env, 'robot', 'horario: ' + txt + (leftEco ? ' (quitó ECO)' : ''));
+    await logAct(env, 'robot', 'horario: ' + action);
   } catch (e) {
     try { await logAct(env, 'robot', 'error al aplicar el horario: ' + (e.message || e)); } catch {}
   } finally {
