@@ -79,6 +79,31 @@ export default {
         await logAct(env, user, active ? 'activó Ring to Open' : 'desactivó Ring to Open');
         return json({ ok: true });
       }
+      if (path === '/cmode') {
+        const h = { authorization: 'Bearer ' + env.NUKI_TOKEN, 'content-type': 'application/json', accept: 'application/json' };
+        const l = await fetch('https://api.nuki.io/smartlock', { headers: h });
+        if (!l.ok) return json({ error: 'Nuki ' + l.status }, 502);
+        const op = (await l.json()).find(d => d.type === 2);
+        if (!op) return json({ error: 'No encuentro el Opener' }, 404);
+        if (req.method === 'GET') return json({ active: !!(op.state && op.state.mode === 3) });
+        const { active } = await req.json();
+        const r = await fetch(`https://api.nuki.io/smartlock/${op.smartlockId}/action`, { method: 'POST', headers: h, body: JSON.stringify({ action: active ? 6 : 7 }) });
+        if (!r.ok) return json({ error: 'Nuki ' + r.status }, 502);
+        await logAct(env, user, active ? 'activó el modo continuo' : 'desactivó el modo continuo');
+        return json({ ok: true });
+      }
+      if (path === '/history') {
+        const h = { authorization: 'Bearer ' + env.NUKI_TOKEN, accept: 'application/json' };
+        const l = await fetch('https://api.nuki.io/smartlock', { headers: h });
+        if (!l.ok) return json({ error: 'Nuki ' + l.status }, 502);
+        const op = (await l.json()).find(d => d.type === 2);
+        if (!op) return json({ error: 'No encuentro el Opener' }, 404);
+        const g = await fetch(`https://api.nuki.io/smartlock/${op.smartlockId}/log?limit=15`, { headers: h });
+        if (!g.ok) return json({ error: 'Nuki ' + g.status }, 502);
+        const ACT = { 1: 'Ring to Open activado', 2: 'Ring to Open desactivado', 3: 'Apertura del portal', 6: 'Modo continuo activado', 7: 'Modo continuo desactivado', 224: 'Llamada al timbre', 240: 'Puerta abierta', 241: 'Puerta cerrada', 243: 'Actualización de firmware', 252: 'Inicialización', 253: 'Calibración', 254: 'Registro activado', 255: 'Registro desactivado' };
+        const entries = (await g.json()).map(e => ({ ts: e.date, who: e.name || '', text: ACT[e.action] || ('Acción ' + e.action) }));
+        return json({ entries });
+      }
       if (path === '/log') {
         const { action } = await req.json();
         await logAct(env, user, action || '');

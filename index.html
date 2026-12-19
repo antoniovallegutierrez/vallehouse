@@ -103,6 +103,11 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <h2>Ring to Open</h2>
   <div class="alog" id="rtoState">Pulsa para consultar</div>
   <div class="bar"><button id="rto" disabled>Ring to Open</button></div>
+  <h2>Modo continuo</h2>
+  <div class="alog" id="cmState">Consultando…</div>
+  <div class="bar"><button id="cm" disabled>Modo continuo</button></div>
+  <h2>Historial</h2>
+  <div id="history">Cargando…</div>
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
@@ -287,6 +292,60 @@ $('rto').onclick = async () => {
   renderRto();
 };
 
+let cm = null;
+function renderCm() {
+  const b = $('cm');
+  if (cm === null) { b.disabled = true; b.classList.remove('on'); return; }
+  b.disabled = false;
+  b.textContent = cm ? 'Modo continuo: ACTIVADO' : 'Modo continuo: desactivado';
+  b.classList.toggle('on', cm);
+  $('cmState').textContent = cm ? 'El portal está ABIERTO de forma continuada.' : 'El portal funciona con normalidad.';
+}
+async function loadCm() {
+  const s = session(); if (!s) return;
+  try {
+    const r = await fetch(API + '/cmode', { headers: { authorization: 'Bearer ' + s.token } });
+    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+    const d = await r.json();
+    if (d.error) { cm = null; $('cmState').textContent = 'No disponible: ' + d.error; return renderCm(); }
+    cm = !!d.active; renderCm();
+  } catch { $('cmState').textContent = 'Sin conexión.'; }
+}
+$('cm').onclick = async () => {
+  if (cm === null) return;
+  const to = !cm;
+  if (!confirm(to ? '¿Activar el modo continuo? El portal quedará ABIERTO hasta que lo desactives.' : '¿Desactivar el modo continuo?')) return;
+  const s = session(); if (!s) return showLogin();
+  $('cm').disabled = true;
+  try {
+    const r = await fetch(API + '/cmode', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ active: to }) });
+    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+    const d = await r.json();
+    if (r.ok && d.ok) { cm = to; status(to ? 'Modo continuo activado' : 'Modo continuo desactivado'); }
+    else status('No se pudo cambiar: ' + (d.error || r.status), true);
+  } catch { status('Sin conexión.', true); }
+  renderCm();
+};
+async function loadHistory() {
+  const s = session(); if (!s) return;
+  const box = $('history'); box.textContent = 'Cargando…';
+  try {
+    const r = await fetch(API + '/history', { headers: { authorization: 'Bearer ' + s.token } });
+    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+    const d = await r.json();
+    if (d.error) { box.textContent = 'No disponible: ' + d.error; return; }
+    box.innerHTML = '';
+    if (!d.entries.length) { box.innerHTML = '<div class="alog">Sin registros todavía.</div>'; return; }
+    for (const e of d.entries) {
+      const div = document.createElement('div'); div.className = 'alog';
+      const f = new Date(e.ts).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const w = document.createElement('div'); w.className = 'w'; w.textContent = f + (e.who ? ' · ' + e.who : '');
+      const a = document.createElement('div'); a.textContent = e.text;
+      div.append(w, a); box.appendChild(div);
+    }
+  } catch { box.textContent = 'Sin conexión.'; }
+}
+
 async function loadAudit() {
   const s = session(), box = $('audit');
   box.innerHTML = 'Cargando…';
@@ -341,7 +400,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   showView(c.dataset.v);
   if (c.dataset.v === 'heating') refresh();
   if (c.dataset.v === 'audit') loadAudit();
-  if (c.dataset.v === 'portal') loadRto();
+  if (c.dataset.v === 'portal') { loadRto(); loadCm(); loadHistory(); }
 };
 $('back').onclick = () => { showView('home'); status(''); };
 $('logout').onclick = () => { localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };
