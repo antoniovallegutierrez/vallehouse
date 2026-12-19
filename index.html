@@ -37,8 +37,6 @@ button{font:inherit;border:0;border-radius:12px;cursor:pointer}
 #login{background:#1f2937;border-radius:16px;padding:16px;margin-top:20px}
 #login input{width:100%;padding:12px;margin:6px 0 12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font-size:16px}
 #login button{width:100%;padding:14px;background:#2563eb;color:#fff;font-weight:600}
-#open{background:linear-gradient(135deg,#10b981,#059669);color:#fff;font-weight:700;padding:16px}
-#open:disabled{opacity:.5}
 .small{background:none;color:#9ca3af;font-size:14px;padding:6px}
 </style>
 <style>
@@ -59,9 +57,21 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .btn:active{transform:scale(.92);background:#f97316}
 #login{background:rgba(31,41,55,.7);backdrop-filter:blur(12px);border-radius:20px}
 #login button{background:linear-gradient(135deg,#f97316,#f59e0b)}
+#open{background:linear-gradient(135deg,#10b981,#059669);color:#fff;font-weight:700;padding:16px}
+#open:disabled{opacity:.5}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:rgba(31,41,55,.65);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.06);border-radius:20px;padding:22px 16px;color:#fff;text-align:left;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.card:active{transform:scale(.96)}
+.card:disabled{opacity:.35}
+.card .ic{font-size:36px;line-height:1}
+.card .t{font-weight:700;font-size:16px;margin-top:10px}
+.card .d{font-size:13px;color:#9ca3af;margin-top:3px}
+#back{font-size:15px;font-weight:600;color:#93c5fd}
+.alog{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-size:14px}
+.alog .w{color:#9ca3af;font-size:12px;margin-bottom:2px}
 </style></head>
 <body>
-<h1><img src="icon.png" alt="">Valle's House <button class="small" id="refresh" hidden>↻</button></h1>
+<h1><img src="icon.png" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
 <div id="status"></div>
 <form id="login" hidden>
   <label>Usuario<input id="did" autocapitalize="none" autocomplete="username" required></label>
@@ -69,13 +79,26 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <button>Entrar</button>
 </form>
 <div id="main" hidden>
-  <section id="heating">
+  <section id="v_home">
+  <h2>Módulos</h2>
+  <div class="cards">
+    <button class="card" data-v="heating"><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y modos</div></button>
+    <button class="card" data-v="portal"><div class="ic">🔔</div><div class="t">Timbre</div><div class="d">Abrir el portal</div></button>
+    <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
+    <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
+  </div>
+  </section>
+  <section id="v_heating" hidden>
   <h2>Calefacción</h2>
   <div class="bar"><button id="home">En casa</button><button id="away">Ausente (eco)</button></div>
   <div id="rooms"></div>
   </section>
-  <section id="portal">
-  <h2>Portal</h2>
+  <section id="v_audit" hidden>
+  <h2>Auditoría</h2>
+  <div id="audit"></div>
+  </section>
+  <section id="v_portal" hidden>
+  <h2>Timbre y portal</h2>
   <div class="bar"><button id="open">Abrir portal</button></div>
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
@@ -85,7 +108,7 @@ const SERVER = 'https://oulitev2.ouman.net';
 const API = 'https://vallehouse.antonio-valle-gutierrez.workers.dev';
 const PV = 85, ECO = 23, STEP = 0.5;
 const $ = id => document.getElementById(id);
-let sock = null, nextId = 1, pending = {}, rooms = [], timers = {}, eco = 0, connecting = null;
+let sock = null, nextId = 1, pending = {}, rooms = [], timers = {}, eco = 0, connecting = null, view = 'home';
 
 function status(msg, err) { $('status').textContent = msg || ''; $('status').className = err ? 'err' : ''; }
 function creds() { try { return JSON.parse(localStorage.getItem('uhome') || 'null'); } catch { return null; } }
@@ -165,7 +188,7 @@ async function refresh() {
     render();
     status('Actualizado ' + new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }));
   } catch (e) {
-    if (e.message === 'login') { status('ID o contraseña incorrectos', true); showLogin(); }
+    if (e.message === 'login') { status('Error de acceso a la calefacción', true); }
     else status('Sin conexión con el servidor. Pulsa ↻ para reintentar.', true);
   }
 }
@@ -191,7 +214,7 @@ function change(r, delta) {
   r.sp = Math.min(hi, Math.max(lo, Math.round((r.sp + delta) / STEP) * STEP));
   clearTimeout(timers[r.base]);
   timers[r.base] = setTimeout(async () => {
-    try { await write({ [r.base + 11]: r.sp }); status('Guardado: ' + r.name + ' ' + r.sp.toFixed(1) + '°'); }
+    try { await write({ [r.base + 11]: r.sp }); status('Guardado: ' + r.name + ' ' + r.sp.toFixed(1) + '°'); logAct('cambió ' + r.name + ' a ' + r.sp.toFixed(1) + '°'); }
     catch { status('No se pudo guardar el cambio', true); }
     delete timers[r.base]; render();
   }, 900);
@@ -199,12 +222,52 @@ function change(r, delta) {
 }
 
 async function setEco(v) {
-  try { await write({ [ECO]: v }); eco = v; render(); status(v ? 'Modo ausente activado' : 'Modo en casa activado'); }
+  try { await write({ [ECO]: v }); eco = v; render(); status(v ? 'Modo ausente activado' : 'Modo en casa activado'); logAct(v ? 'activó el modo ausente (eco)' : 'activó el modo en casa'); }
   catch { status('No se pudo cambiar el modo', true); }
 }
 
-function showLogin() { $('login').hidden = false; $('main').hidden = true; $('refresh').hidden = true; }
-function showMain() { $('login').hidden = true; $('main').hidden = false; $('refresh').hidden = false; refresh(); }
+function showView(v) {
+  view = v;
+  $('v_home').hidden = v !== 'home';
+  $('v_heating').hidden = v !== 'heating';
+  $('v_portal').hidden = v !== 'portal';
+  $('v_audit').hidden = v !== 'audit';
+  $('back').hidden = v === 'home';
+  $('refresh').hidden = v !== 'heating';
+}
+
+function showLogin() { $('login').hidden = false; $('main').hidden = true; $('back').hidden = true; $('refresh').hidden = true; }
+function showMain() {
+  $('login').hidden = true; $('main').hidden = false; showView('home'); status('');
+  const s = session();
+  $('cardaudit').hidden = !s || s.user !== 'antonio';
+}
+
+function logAct(a) {
+  const s = session(); if (!s) return;
+  fetch(API + '/log', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ action: a }) }).catch(() => {});
+}
+
+async function loadAudit() {
+  const s = session(), box = $('audit');
+  box.innerHTML = 'Cargando…';
+  try {
+    const r = await fetch(API + '/audit', { headers: { authorization: 'Bearer ' + s.token } });
+    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+    if (r.status === 403) { box.innerHTML = 'Solo el administrador puede ver esto.'; return; }
+    const d = await r.json();
+    if (d.error) { box.innerHTML = 'Error: ' + d.error; return; }
+    box.innerHTML = '';
+    if (!d.entries.length) { box.innerHTML = '<div class="alog">Sin registros todavía.</div>'; return; }
+    for (const e of d.entries) {
+      const div = document.createElement('div'); div.className = 'alog';
+      const f = new Date(e.ts).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const w = document.createElement('div'); w.className = 'w'; w.textContent = f + ' · ' + e.user;
+      const a = document.createElement('div'); a.textContent = e.action;
+      div.append(w, a); box.appendChild(div);
+    }
+  } catch { box.innerHTML = 'Sin conexión.'; }
+}
 
 function session() { try { return JSON.parse(localStorage.getItem('vh') || 'null'); } catch { return null; } }
 $('login').onsubmit = async e => {
@@ -235,15 +298,21 @@ $('open').onclick = async () => {
   } catch { status('No se pudo abrir el portal', true); }
   finally { $('open').disabled = false; }
 };
+for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
+  showView(c.dataset.v);
+  if (c.dataset.v === 'heating') refresh();
+  if (c.dataset.v === 'audit') loadAudit();
+};
+$('back').onclick = () => { showView('home'); status(''); };
 $('logout').onclick = () => { localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };
 $('refresh').onclick = refresh;
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (sock) sock.close(); sock = null; }
-  else if (creds()) refresh();
+  else if (creds() && view === 'heating') refresh();
 });
-setInterval(() => { if (!document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
+setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 </script>
 </body>
