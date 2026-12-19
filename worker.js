@@ -79,19 +79,6 @@ export default {
         await logAct(env, user, active ? 'activó Ring to Open' : 'desactivó Ring to Open');
         return json({ ok: true });
       }
-      if (path === '/cmode') {
-        const h = { authorization: 'Bearer ' + env.NUKI_TOKEN, 'content-type': 'application/json', accept: 'application/json' };
-        const l = await fetch('https://api.nuki.io/smartlock', { headers: h });
-        if (!l.ok) return json({ error: 'Nuki ' + l.status }, 502);
-        const op = (await l.json()).find(d => d.type === 2);
-        if (!op) return json({ error: 'No encuentro el Opener' }, 404);
-        if (req.method === 'GET') return json({ active: !!(op.state && op.state.mode === 3) });
-        const { active } = await req.json();
-        const r = await fetch(`https://api.nuki.io/smartlock/${op.smartlockId}/action`, { method: 'POST', headers: h, body: JSON.stringify({ action: active ? 6 : 7 }) });
-        if (!r.ok) return json({ error: 'Nuki ' + r.status }, 502);
-        await logAct(env, user, active ? 'activó el modo continuo' : 'desactivó el modo continuo');
-        return json({ ok: true });
-      }
       if (path === '/history') {
         const h = { authorization: 'Bearer ' + env.NUKI_TOKEN, accept: 'application/json' };
         const l = await fetch('https://api.nuki.io/smartlock', { headers: h });
