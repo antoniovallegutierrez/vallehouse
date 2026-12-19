@@ -57,8 +57,6 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .btn:active{transform:scale(.92);background:#f97316}
 #login{background:rgba(31,41,55,.7);backdrop-filter:blur(12px);border-radius:20px}
 #login button{background:linear-gradient(135deg,#f97316,#f59e0b)}
-#open{background:linear-gradient(135deg,#10b981,#059669);color:#fff;font-weight:700;padding:16px}
-#open:disabled{opacity:.5}
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .card{background:rgba(31,41,55,.65);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.06);border-radius:20px;padding:22px 16px;color:#fff;text-align:left;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .card:active{transform:scale(.96)}
@@ -74,6 +72,38 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 #schedForm label{display:flex;flex-direction:column;font-size:12px;color:#9ca3af;gap:2px}
 .alog{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-size:14px}
 .alog .w{color:#9ca3af;font-size:12px;margin-bottom:2px}
+.dialwrap{display:flex;flex-direction:column;align-items:center;margin:4px 0 16px}
+#dial{width:min(86vw,340px);touch-action:none;user-select:none;-webkit-user-select:none;filter:drop-shadow(0 18px 40px rgba(0,0,0,.5))}
+.dface{fill:url(#gcool)}
+#dial.eco .dface{fill:url(#geco)}
+#dial.heat .dface{fill:url(#gheat)}
+.dtrack{fill:none;stroke:rgba(255,255,255,.14);stroke-width:12;stroke-linecap:round}
+.dval{fill:none;stroke:#fff;stroke-width:12;stroke-linecap:round}
+#dticks line{stroke:rgba(255,255,255,.3);stroke-width:2}
+.dknob{fill:#fff;stroke:rgba(0,0,0,.15);stroke-width:2}
+#dcur{fill:#fde68a}
+.dsp{font-size:80px;font-weight:200;fill:#fff;text-anchor:middle;letter-spacing:-2px}
+#dial.pending .dsp{fill:#fde68a}
+.dlabel{font-size:16px;font-weight:600;fill:rgba(255,255,255,.85);text-anchor:middle}
+.dnow{font-size:15px;fill:rgba(255,255,255,.8);text-anchor:middle}
+.dbtns{display:flex;gap:120px;margin-top:-34px}
+#rooms{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rcard{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:12px;color:#fff;text-align:left}
+.rcard.sel{border-color:#f97316;box-shadow:0 0 0 2px rgba(249,115,22,.45)}
+.rcard .temp b{color:#fdba74}
+.bigbtns{display:flex;justify-content:space-around;gap:14px;margin:14px 0 18px}
+.orb{width:min(40vw,150px);height:min(40vw,150px);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#fff;font-weight:700;font-size:14px;background:radial-gradient(circle at 30% 25%,#34d399,#047857);box-shadow:0 10px 30px rgba(16,185,129,.4),inset 0 -6px 14px rgba(0,0,0,.25);transition:transform .15s,box-shadow .3s}
+.orb:active{transform:scale(.92)}
+.orb .oi{font-size:40px}
+.orb.off{background:radial-gradient(circle at 30% 25%,#4b5563,#1f2937);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.orb.on{background:radial-gradient(circle at 30% 25%,#fbbf24,#c2410c);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 4px rgba(251,191,36,.25),0 0 30px rgba(251,146,60,.6)}50%{box-shadow:0 0 0 14px rgba(251,191,36,.08),0 0 55px rgba(251,146,60,.9)}}
+.orb:disabled{opacity:.5}
+.alog.row{display:flex;justify-content:space-between;align-items:center}
+#cmForm{flex-wrap:wrap;gap:8px}
+#cmForm input{padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit}
+#cmForm label{display:flex;flex-direction:column;font-size:12px;color:#9ca3af;gap:2px}
+#cmForm button{padding:12px 18px;background:linear-gradient(135deg,#f97316,#f59e0b);color:#fff;font-weight:700;border-radius:12px}
 </style></head>
 <body>
 <h1><img src="icon.png" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
@@ -88,15 +118,33 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <h2>Módulos</h2>
   <div class="cards">
     <button class="card" data-v="heating"><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y modos</div></button>
-    <button class="card" data-v="portal"><div class="ic">🔔</div><div class="t">Timbre</div><div class="d">Abrir el portal</div></button>
+    <button class="card" data-v="portal"><div class="ic">🔔</div><div class="t">Timbre</div><div class="d">Portal y modo continuo</div></button>
     <button class="card" data-v="sched"><div class="ic">🕒</div><div class="t">Horarios</div><div class="d">Programar la calefacción</div></button>
     <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
   </div>
   </section>
   <section id="v_heating" hidden>
-  <h2>Calefacción</h2>
   <div class="bar"><button id="home">En casa (20°)</button><button id="away">ECO (15°)</button></div>
+  <div class="dialwrap">
+    <svg id="dial" viewBox="0 0 300 300">
+      <defs>
+        <radialGradient id="gcool" cx="35%" cy="30%"><stop offset="0" stop-color="#334155"/><stop offset="1" stop-color="#0b1020"/></radialGradient>
+        <radialGradient id="geco" cx="35%" cy="30%"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#0c4a6e"/></radialGradient>
+        <radialGradient id="gheat" cx="35%" cy="30%"><stop offset="0" stop-color="#fdba74"/><stop offset=".55" stop-color="#ea580c"/><stop offset="1" stop-color="#7c2d12"/></radialGradient>
+      </defs>
+      <circle cx="150" cy="150" r="146" class="dface"/>
+      <g id="dticks"></g>
+      <path id="dtrack" class="dtrack"/>
+      <path id="dval" class="dval"/>
+      <circle id="dcur" r="5"/>
+      <circle id="dknob" r="13" class="dknob"/>
+      <text id="dlabel" x="150" y="102" class="dlabel"></text>
+      <text id="dsp" x="150" y="172" class="dsp">--</text>
+      <text id="dnow" x="150" y="210" class="dnow"></text>
+    </svg>
+    <div class="dbtns"><button class="btn" id="dminus">−</button><button class="btn" id="dplus">+</button></div>
+  </div>
   <div id="rooms"></div>
   </section>
   <section id="v_sched" hidden>
@@ -116,11 +164,18 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <div id="audit"></div>
   </section>
   <section id="v_portal" hidden>
-  <h2>Timbre y portal</h2>
-  <div class="bar"><button id="open">Abrir portal</button></div>
-  <h2>Ring to Open</h2>
-  <div class="alog" id="rtoState">Pulsa para consultar</div>
-  <div class="bar"><button id="rto" disabled>Ring to Open</button></div>
+  <div class="bigbtns">
+    <button id="open" class="orb"><span class="oi">🔓</span><span>Abrir portal</span></button>
+    <button id="cm" class="orb off" disabled><span class="oi">🔁</span><span id="cmTxt">Modo continuo</span></button>
+  </div>
+  <div class="alog" id="cmState">Consultando…</div>
+  <h2>Programar modo continuo</h2>
+  <div id="cmList"></div>
+  <div class="room" id="cmForm">
+    <label>Desde<input id="cmFrom" type="time"></label>
+    <label>Hasta<input id="cmTo" type="time"></label>
+    <button id="cmAdd">Añadir</button>
+  </div>
   <h2>Historial</h2>
   <div id="history">Cargando…</div>
   </section>
@@ -216,34 +271,77 @@ async function refresh() {
   }
 }
 
+let sel = null, dragging = false;
+const LO = 10, HI = 30, RAD = 128, A0 = -135, SW = 270;
+const pt = (a, r = RAD) => [150 + r * Math.sin(a * Math.PI / 180), 150 - r * Math.cos(a * Math.PI / 180)];
+const arc = (a1, a2, r = RAD) => { const [x1, y1] = pt(a1, r), [x2, y2] = pt(a2, r); return `M${x1} ${y1}A${r} ${r} 0 ${a2 - a1 > 180 ? 1 : 0} 1 ${x2} ${y2}`; };
+const t2a = t => A0 + (Math.min(HI, Math.max(LO, t)) - LO) / (HI - LO) * SW;
+(() => {
+  let s = '';
+  for (let i = 0; i <= 80; i++) { const a = A0 + i * SW / 80, [x1, y1] = pt(a, 106), [x2, y2] = pt(a, i % 10 ? 112 : 117); s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; }
+  $('dticks').innerHTML = s;
+  $('dtrack').setAttribute('d', arc(A0, A0 + SW));
+})();
+function cur() { return rooms.find(r => r.base === sel) || rooms[0]; }
+function drawDial() {
+  const r = cur(), svg = $('dial');
+  if (!r) return;
+  sel = r.base;
+  const a = t2a(r.sp), [kx, ky] = pt(a), [cx, cy] = pt(t2a(r.temp), 112);
+  $('dval').setAttribute('d', arc(A0, Math.max(A0 + 0.01, a)));
+  $('dknob').setAttribute('cx', kx); $('dknob').setAttribute('cy', ky);
+  $('dcur').setAttribute('cx', cx); $('dcur').setAttribute('cy', cy);
+  $('dsp').textContent = r.sp.toFixed(1);
+  $('dlabel').textContent = r.name;
+  $('dnow').textContent = 'Ahora ' + r.temp.toFixed(1) + '°' + (r.demand ? ' · calentando' : '');
+  svg.classList.toggle('eco', eco === 1);
+  svg.classList.toggle('heat', r.demand || r.sp > r.temp + 0.2);
+  svg.classList.toggle('pending', !!timers[r.base]);
+}
 function render() {
   $('home').classList.toggle('on', eco !== 1);
   $('away').classList.toggle('on', eco === 1);
-  const box = $('rooms'); box.innerHTML = '';
+  const box = $('rooms'), c = cur(); box.innerHTML = '';
   for (const r of rooms) {
-    const d = document.createElement('div'); d.className = 'room';
-    d.innerHTML = `<div class="info"><div class="name"></div><div class="temp">${r.temp.toFixed(1)}°C ahora${r.demand ? ' · <span class="heat">calentando</span>' : ''}</div></div>
-      <button class="btn">−</button><div class="sp${timers[r.base] ? ' pending' : ''}">${r.sp.toFixed(1)}</div><button class="btn">+</button>`;
+    const d = document.createElement('button');
+    d.className = 'rcard' + (c && r.base === c.base ? ' sel' : '');
+    d.innerHTML = `<div class="name"></div><div class="temp">${r.temp.toFixed(1)}° → <b>${r.sp.toFixed(1)}°</b>${r.demand ? ' 🔥' : ''}</div>`;
     d.querySelector('.name').textContent = r.name;
-    const [minus, plus] = d.querySelectorAll('.btn');
-    minus.onclick = () => change(r, -STEP);
-    plus.onclick = () => change(r, STEP);
+    d.onclick = () => { sel = r.base; render(); };
     box.appendChild(d);
   }
+  drawDial();
 }
-
-function change(r, delta) {
+function setSp(r, v) {
   const lo = r.min > 0 ? r.min : 5, hi = r.max > 0 ? r.max : 35;
-  r.sp = Math.min(hi, Math.max(lo, Math.round((r.sp + delta) / STEP) * STEP));
+  v = Math.min(hi, Math.max(lo, Math.round(v / STEP) * STEP));
+  if (v === r.sp) return;
+  if (navigator.vibrate) navigator.vibrate(4);
+  r.sp = v;
   clearTimeout(timers[r.base]);
   timers[r.base] = setTimeout(async () => {
     try { await write({ [r.base + 11]: r.sp }); status('Guardado: ' + r.name + ' ' + r.sp.toFixed(1) + '°'); logAct('cambió ' + r.name + ' a ' + r.sp.toFixed(1) + '°'); }
     catch { status('No se pudo guardar el cambio', true); }
     delete timers[r.base]; render();
   }, 900);
-  render();
+  drawDial();
 }
-
+function change(r, delta) { setSp(r, r.sp + delta); }
+function dialAt(e, start) {
+  const b = $('dial').getBoundingClientRect();
+  const x = (e.clientX - b.left) / b.width * 300 - 150, y = (e.clientY - b.top) / b.height * 300 - 150;
+  if (start && Math.hypot(x, y) < 80) return false;
+  let a = Math.atan2(x, -y) * 180 / Math.PI;
+  if (a > 135) a = 135; else if (a < -135) a = -135;
+  setSp(cur(), LO + (a - A0) / SW * (HI - LO));
+  return true;
+}
+$('dial').addEventListener('pointerdown', e => { if (cur() && dialAt(e, true)) { dragging = true; $('dial').setPointerCapture(e.pointerId); } });
+$('dial').addEventListener('pointermove', e => { if (dragging) dialAt(e); });
+$('dial').addEventListener('pointerup', () => { dragging = false; });
+$('dial').addEventListener('pointercancel', () => { dragging = false; });
+$('dminus').onclick = () => cur() && change(cur(), -STEP);
+$('dplus').onclick = () => cur() && change(cur(), STEP);
 async function setEco(v) {
   const t = v ? 15 : 20;
   status('Cambiando modo…');
@@ -283,42 +381,63 @@ function logAct(a) {
   fetch(API + '/log', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ action: a }) }).catch(() => {});
 }
 
-let rto = null;
-function renderRto() {
-  const b = $('rto');
-  if (rto === null) { b.disabled = true; b.classList.remove('on'); return; }
-  b.disabled = false;
-  b.textContent = rto ? 'Ring to Open: ACTIVADO' : 'Ring to Open: desactivado';
-  b.classList.toggle('on', rto);
-  $('rtoState').textContent = rto ? 'El portal se abrirá solo cuando llamen al timbre.' : 'El portal no se abre al llamar; hay que abrirlo manualmente.';
+async function api(path, opts = {}) {
+  const s = session();
+  if (!s) { showLogin(); throw new Error('login'); }
+  const r = await fetch(API + path, { ...opts, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token } });
+  if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); showLogin(); throw new Error('login'); }
+  const d = await r.json();
+  if (!r.ok || d.error) throw new Error(d.error || r.status);
+  return d;
 }
-async function loadRto() {
-  const s = session(); if (!s) return;
-  $('rtoState').textContent = 'Consultando…';
-  try {
-    const r = await fetch(API + '/rto', { headers: { authorization: 'Bearer ' + s.token } });
-    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
-    const d = await r.json();
-    if (d.error) { rto = null; $('rtoState').textContent = 'No disponible: ' + d.error; return renderRto(); }
-    rto = !!d.active; renderRto();
-  } catch { $('rtoState').textContent = 'Sin conexión.'; }
+let cm = null, cms = [];
+function renderCm() {
+  const b = $('cm');
+  b.disabled = cm === null;
+  b.classList.toggle('on', cm === true); b.classList.toggle('off', cm !== true);
+  $('cmTxt').textContent = cm ? 'Continuo ACTIVADO' : 'Modo continuo';
+  if (cm !== null) $('cmState').textContent = cm ? 'Cada vez que llamen al timbre, el portal se abrirá solo.' : 'Modo continuo desactivado: el portal solo se abre con el botón.';
 }
-$('rto').onclick = async () => {
-  if (rto === null) return;
-  const to = !rto;
-  if (!confirm(to ? '¿Activar Ring to Open? El portal se abrirá SOLO cuando llamen al timbre.' : '¿Desactivar Ring to Open?')) return;
-  const s = session(); if (!s) return showLogin();
-  $('rto').disabled = true;
-  try {
-    const r = await fetch(API + '/rto', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ active: to }) });
-    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
-    const d = await r.json();
-    if (r.ok && d.ok) { rto = to; status(to ? 'Ring to Open activado' : 'Ring to Open desactivado'); }
-    else status('No se pudo cambiar: ' + (d.error || r.status), true);
-  } catch { status('Sin conexión.', true); }
-  renderRto();
+async function loadCm() {
+  $('cmState').textContent = 'Consultando…';
+  try { cm = !!(await api('/cmode')).active; }
+  catch (e) { cm = null; if (e.message !== 'login') $('cmState').textContent = 'No disponible: ' + e.message; }
+  renderCm();
+}
+$('cm').onclick = async () => {
+  if (cm === null) return;
+  const to = !cm;
+  if (!confirm(to ? '¿Activar el modo continuo? El portal se abrirá cada vez que llamen, hasta que lo desactives.' : '¿Desactivar el modo continuo?')) return;
+  $('cm').disabled = true;
+  try { await api('/cmode', { method: 'POST', body: JSON.stringify({ active: to }) }); cm = to; status(to ? 'Modo continuo activado' : 'Modo continuo desactivado'); }
+  catch (e) { if (e.message !== 'login') status('No se pudo cambiar: ' + e.message, true); }
+  renderCm();
 };
-
+async function loadCmSched() {
+  try { cms = (await api('/cmsched')).entries || []; renderCmSched(); }
+  catch (e) { if (e.message !== 'login') $('cmList').textContent = 'No disponible: ' + e.message; }
+}
+function renderCmSched() {
+  const box = $('cmList'); box.innerHTML = '';
+  if (!cms.length) { box.innerHTML = '<div class="alog">Sin horarios.</div>'; return; }
+  for (const e of [...cms].sort((a, b) => a.time.localeCompare(b.time))) {
+    const div = document.createElement('div'); div.className = 'alog row';
+    const t = document.createElement('div'); t.textContent = '🔁 ' + e.time + '–' + e.end + ' cada día';
+    const del = document.createElement('button'); del.className = 'small'; del.textContent = '🗑';
+    del.onclick = () => saveCmSched(cms.filter(x => x !== e));
+    div.append(t, del); box.appendChild(div);
+  }
+}
+async function saveCmSched(list) {
+  status('Guardando…');
+  try { await api('/cmsched', { method: 'POST', body: JSON.stringify({ entries: list }) }); cms = list; renderCmSched(); status('Horarios del modo continuo guardados'); }
+  catch (e) { if (e.message !== 'login') status('No se pudieron guardar: ' + e.message, true); }
+}
+$('cmAdd').onclick = () => {
+  const time = $('cmFrom').value, end = $('cmTo').value;
+  if (!time || !end || time === end) return status('Elige hora de inicio y de fin distintas', true);
+  saveCmSched([...cms, { time, end }]);
+};
 async function loadHistory() {
   const s = session(); if (!s) return;
   const box = $('history'); box.textContent = 'Cargando…';
@@ -441,7 +560,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   showView(c.dataset.v);
   if (c.dataset.v === 'heating') refresh();
   if (c.dataset.v === 'audit') loadAudit();
-  if (c.dataset.v === 'portal') { loadRto(); loadHistory(); }
+  if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'sched') loadSched();
 };
 $('back').onclick = () => { showView('home'); status(''); };

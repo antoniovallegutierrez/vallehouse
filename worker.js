@@ -140,6 +140,36 @@ async function runSchedules(env) {
     if (up) up.close();
   }
 }
+async function nukiOpener(env) {
+  const h = { authorization: 'Bearer ' + env.NUKI_TOKEN, 'content-type': 'application/json', accept: 'application/json' };
+  const l = await fetch('https://api.nuki.io/smartlock', { headers: h });
+  if (!l.ok) throw new Error('Nuki ' + l.status);
+  const op = (await l.json()).find(d => d.type === 2);
+  if (!op) throw new Error('No encuentro el Opener');
+  return { h, op };
+}
+
+// Opener actions: 3 open, 6 continuous mode on, 7 continuous mode off.
+async function nukiAction(env, action) {
+  const { h, op } = await nukiOpener(env);
+  const r = await fetch(`https://api.nuki.io/smartlock/${op.smartlockId}/action`, { method: 'POST', headers: h, body: JSON.stringify({ action }) });
+  if (!r.ok) throw new Error('Nuki ' + r.status);
+}
+
+async function runCmSchedules(env) {
+  try {
+    if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
+    const list = JSON.parse(await env.AUDIT.get('cmsched') || '[]');
+    const now = new Date().toLocaleString('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false });
+    const on = list.some(s => s.time === now);
+    const off = list.some(s => s.end === now) && !list.some(s => s.end !== now && inRange(s, now));
+    if (!on && !off) return;
+    await nukiAction(env, on ? 6 : 7);
+    await logAct(env, 'robot', on ? 'horario: activó el modo continuo' : 'horario: desactivó el modo continuo');
+  } catch (e) {
+    try { await logAct(env, 'robot', 'error en horario del modo continuo: ' + (e.message || e)); } catch {}
+  }
+}
 async function check(req, env) {
   const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
   const i = t.indexOf('.');
@@ -175,17 +205,25 @@ export default {
         await logAct(env, user, 'abrió el portal');
         return json({ ok: true });
       }
-      if (path === '/rto') {
-        const h = { authorization: 'Bearer ' + env.NUKI_TOKEN, 'content-type': 'application/json', accept: 'application/json' };
-        const l = await fetch('https://api.nuki.io/smartlock', { headers: h });
-        if (!l.ok) return json({ error: 'Nuki ' + l.status }, 502);
-        const op = (await l.json()).find(d => d.type === 2);
-        if (!op) return json({ error: 'No encuentro el Opener' }, 404);
-        if (req.method === 'GET') return json({ active: !!(op.state && op.state.state === 3) });
+      if (path === '/cmode') {
+        if (req.method === 'GET') {
+          try { const { op } = await nukiOpener(env); return json({ active: !!(op.state && op.state.mode === 3) }); }
+          catch (e) { return json({ error: e.message }, 502); }
+        }
         const { active } = await req.json();
-        const r = await fetch(`https://api.nuki.io/smartlock/${op.smartlockId}/action`, { method: 'POST', headers: h, body: JSON.stringify({ action: active ? 1 : 2 }) });
-        if (!r.ok) return json({ error: 'Nuki ' + r.status }, 502);
-        await logAct(env, user, active ? 'activó Ring to Open' : 'desactivó Ring to Open');
+        try { await nukiAction(env, active ? 6 : 7); } catch (e) { return json({ error: e.message }, 502); }
+        await logAct(env, user, active ? 'activó el modo continuo' : 'desactivó el modo continuo');
+        return json({ ok: true });
+      }
+      if (path === '/cmsched') {
+        if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return json({ error: 'falta el KV AUDIT' }, 500);
+        if (req.method === 'GET') return json({ entries: JSON.parse(await env.AUDIT.get('cmsched') || '[]') });
+        const { entries } = await req.json();
+        if (!Array.isArray(entries) || entries.length > 20) return json({ error: 'datos no válidos' }, 400);
+        const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+        const clean = entries.filter(e => hm.test(e.time || '') && hm.test(e.end || '') && e.time !== e.end).map(e => ({ time: e.time, end: e.end }));
+        await env.AUDIT.put('cmsched', JSON.stringify(clean));
+        await logAct(env, user, 'actualizó los horarios del modo continuo (' + clean.length + ')');
         return json({ ok: true });
       }
       if (path === '/history') {
@@ -230,6 +268,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runSchedules(env));
+    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env)]));
   }
 };
