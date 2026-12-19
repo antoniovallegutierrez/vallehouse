@@ -31,6 +31,60 @@ async function logAct(env, user, action) {
   } catch {}
 }
 
+function hmacSha1Hex(key, msg) {
+  const enc = new TextEncoder();
+  return crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
+    .then(k => crypto.subtle.sign('HMAC', k, enc.encode(msg)))
+    .then(s => [...new Uint8Array(s)].map(b => b.toString(16).padStart(2, '0')).join(''));
+}
+
+// Cliente mínimo de Socket.IO v4 sobre WebSocket para escribir en el relé de Uponor.
+async function uponorWrite(env, vals) {
+  const date = new Date().toISOString();
+  const hmac = await hmacSha1Hex(env.UPONOR_PW, `https://oulitev2.ouman.net;${env.UPONOR_ID};${date}`);
+  const url = env.UPONOR_WS || 'wss://oulitev2.ouman.net/socket.io/?EIO=4&transport=websocket';
+  const ws = new WebSocket(url);
+  const rpc = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'write', params: { objects: Object.entries(vals).map(([id, v]) => ({ id: String(id), properties: { 85: { value: v } } })) } });
+  const auth = '40' + JSON.stringify({ deviceid: env.UPONOR_ID, date, hmac });
+  return new Promise((res, rej) => {
+    const t = setTimeout(() => { try { ws.close(); } catch {} rej(new Error('timeout')); }, 15000);
+    ws.addEventListener('error', () => { clearTimeout(t); rej(new Error('ws error')); });
+    ws.addEventListener('message', ev => {
+      const m = String(ev.data);
+      try {
+        if (m === '2') { ws.send('3'); return; }
+        if (m[0] === '0') { ws.send(auth); return; }
+        if (m.startsWith('44')) { clearTimeout(t); try { ws.close(); } catch {} return rej(new Error('login')); }
+        if (m.startsWith('40')) { ws.send('42' + JSON.stringify(['message', rpc])); return; }
+        if (m.startsWith('42')) {
+          const payload = JSON.parse(m.slice(2));
+          if (payload[0] !== 'message') return;
+          clearTimeout(t); try { ws.close(); } catch {}
+          const r = JSON.parse(payload[1]);
+          r.error ? rej(new Error(JSON.stringify(r.error))) : res(r.result);
+        }
+      } catch (e) { clearTimeout(t); try { ws.close(); } catch {} rej(e); }
+    });
+  });
+}
+
+async function runSchedules(env) {
+  try {
+    if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
+    const sched = JSON.parse(await env.AUDIT.get('sched') || '[]');
+    if (!sched.length) return;
+    const now = new Date().toLocaleString('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false });
+    const due = sched.filter(s => s.time === now);
+    if (!due.length) return;
+    const vals = {};
+    for (const s of due) vals[s.base + 11] = s.temp;
+    await uponorWrite(env, vals);
+    await logAct(env, 'robot', 'aplicó horario: ' + due.map(s => s.name + ' ' + s.temp + '°').join(', '));
+  } catch (e) {
+    try { await logAct(env, 'robot', 'error al aplicar el horario: ' + (e.message || e)); } catch {}
+  }
+}
+
 async function check(req, env) {
   const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
   const i = t.indexOf('.');
@@ -91,6 +145,17 @@ export default {
         const entries = (await g.json()).map(e => ({ ts: e.date, who: e.name || '', text: ACT[e.action] || ('Acción ' + e.action) }));
         return json({ entries });
       }
+      if (path === '/sched') {
+        if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return json({ error: 'horarios no configurados: falta el KV AUDIT' }, 500);
+        if (req.method === 'GET') return json({ entries: JSON.parse(await env.AUDIT.get('sched') || '[]') });
+        const { entries } = await req.json();
+        if (!Array.isArray(entries) || entries.length > 50) return json({ error: 'datos no válidos' }, 400);
+        const clean = entries.filter(e => Number.isInteger(e.base) && /^([01]\d|2[0-3]):[0-5]\d$/.test(e.time || '') && typeof e.temp === 'number' && e.temp >= 5 && e.temp <= 35)
+          .map(e => ({ base: e.base, name: String(e.name || '').slice(0, 30), time: e.time, temp: Math.round(e.temp * 2) / 2 }));
+        await env.AUDIT.put('sched', JSON.stringify(clean));
+        await logAct(env, user, 'actualizó los horarios (' + clean.length + ')');
+        return json({ ok: true });
+      }
       if (path === '/log') {
         const { action } = await req.json();
         await logAct(env, user, action || '');
@@ -106,5 +171,9 @@ export default {
     } catch (e) {
       return json({ error: String(e.message || e) }, 500);
     }
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runSchedules(env));
   }
 };

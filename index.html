@@ -67,6 +67,10 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .card .t{font-weight:700;font-size:16px;margin-top:10px}
 .card .d{font-size:13px;color:#9ca3af;margin-top:3px}
 #back{font-size:15px;font-weight:600;color:#93c5fd}
+#schedForm{flex-wrap:wrap;gap:8px}
+#schedForm select,#schedForm input{padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit}
+#schedForm button{padding:12px 18px;background:linear-gradient(135deg,#f97316,#f59e0b);color:#fff;font-weight:700;border-radius:12px}
+#schedForm button:disabled{opacity:.4}
 .alog{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-size:14px}
 .alog .w{color:#9ca3af;font-size:12px;margin-bottom:2px}
 </style></head>
@@ -84,6 +88,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <div class="cards">
     <button class="card" data-v="heating"><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y modos</div></button>
     <button class="card" data-v="portal"><div class="ic">🔔</div><div class="t">Timbre</div><div class="d">Abrir el portal</div></button>
+    <button class="card" data-v="sched"><div class="ic">🕒</div><div class="t">Horarios</div><div class="d">Programar la calefacción</div></button>
     <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
   </div>
@@ -92,6 +97,17 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <h2>Calefacción</h2>
   <div class="bar"><button id="home">En casa</button><button id="away">Ausente (eco)</button></div>
   <div id="rooms"></div>
+  </section>
+  <section id="v_sched" hidden>
+  <h2>Horarios de calefacción</h2>
+  <div class="alog">Cada día, a la hora indicada, el servidor aplicará la temperatura (puede tardar hasta 1 minuto).</div>
+  <div id="schedList">Cargando…</div>
+  <div class="room" id="schedForm">
+    <select id="scRoom"></select>
+    <input id="scTime" type="time">
+    <input id="scTemp" type="number" min="5" max="35" step="0.5" value="21">
+    <button id="scAdd">Añadir</button>
+  </div>
   </section>
   <section id="v_audit" hidden>
   <h2>Auditoría</h2>
@@ -237,6 +253,7 @@ function showView(v) {
   $('v_heating').hidden = v !== 'heating';
   $('v_portal').hidden = v !== 'portal';
   $('v_audit').hidden = v !== 'audit';
+  $('v_sched').hidden = v !== 'sched';
   $('back').hidden = v === 'home';
   $('refresh').hidden = v !== 'heating';
 }
@@ -309,6 +326,53 @@ async function loadHistory() {
   } catch { box.textContent = 'Sin conexión.'; }
 }
 
+let sched = [];
+async function loadSched() {
+  const s = session();
+  $('schedList').textContent = 'Cargando…';
+  try {
+    const r = await fetch(API + '/sched', { headers: { authorization: 'Bearer ' + s.token } });
+    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+    const d = await r.json();
+    if (d.error) { $('schedList').textContent = 'No disponible: ' + d.error; return; }
+    sched = d.entries || [];
+    renderSched();
+  } catch { $('schedList').textContent = 'Sin conexión.'; }
+  if (!rooms.length) { try { await refresh(); } catch {} }
+  const sel = $('scRoom'); sel.innerHTML = '';
+  for (const r of rooms) if (r.name) { const o = document.createElement('option'); o.value = r.base; o.textContent = r.name; sel.appendChild(o); }
+  $('scAdd').disabled = !sel.options.length;
+}
+function renderSched() {
+  const box = $('schedList'); box.innerHTML = '';
+  if (!sched.length) { box.innerHTML = '<div class="alog">Sin horarios. Añade el primero abajo.</div>'; return; }
+  for (const e of [...sched].sort((a, b) => a.time.localeCompare(b.time))) {
+    const div = document.createElement('div'); div.className = 'alog';
+    div.style.display = 'flex'; div.style.justifyContent = 'space-between'; div.style.alignItems = 'center';
+    const t = document.createElement('div'); t.textContent = e.time + ' · ' + e.name + ' → ' + e.temp + '°';
+    const del = document.createElement('button'); del.className = 'small'; del.textContent = '🗑';
+    del.onclick = () => saveSched(sched.filter(x => x !== e));
+    div.append(t, del); box.appendChild(div);
+  }
+}
+$('scAdd').onclick = () => {
+  const base = +$('scRoom').value, time = $('scTime').value, temp = +$('scTemp').value;
+  const r = rooms.find(x => x.base === base);
+  if (!r || !time || !temp) { status('Elige habitación, hora y temperatura', true); return; }
+  saveSched([...sched, { base, name: r.name, time, temp }]);
+};
+async function saveSched(list) {
+  const s = session(); if (!s) return showLogin();
+  status('Guardando horarios…');
+  try {
+    const r = await fetch(API + '/sched', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ entries: list }) });
+    if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
+    const d = await r.json();
+    if (r.ok && d.ok) { sched = list; renderSched(); status('Horarios guardados'); }
+    else status('No se pudieron guardar: ' + (d.error || r.status), true);
+  } catch { status('Sin conexión.', true); }
+}
+
 async function loadAudit() {
   const s = session(), box = $('audit');
   box.innerHTML = 'Cargando…';
@@ -364,6 +428,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'heating') refresh();
   if (c.dataset.v === 'audit') loadAudit();
   if (c.dataset.v === 'portal') { loadRto(); loadHistory(); }
+  if (c.dataset.v === 'sched') loadSched();
 };
 $('back').onclick = () => { showView('home'); status(''); };
 $('logout').onclick = () => { localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };
