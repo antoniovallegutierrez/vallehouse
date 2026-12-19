@@ -77,6 +77,17 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .tl .now{position:absolute;top:0;bottom:0;width:2px;background:#93c5fd}
 .tlh{display:flex;justify-content:space-between;font-size:11px;color:#9ca3af;margin:4px 2px 10px}
 .note{font-size:13px;color:#9ca3af}
+.week{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:8px 12px 10px;margin-bottom:10px}
+.wrow{display:flex;align-items:center;gap:8px;margin:5px 0}
+.wrow b{width:14px;font-size:12px;color:#9ca3af;text-align:center}
+.wrow.today b{color:#fdba74}
+.wrow .tl{flex:1;height:18px;margin:0;border-radius:6px}
+.wrow.today .tl{box-shadow:0 0 0 1px rgba(251,146,60,.5)}
+.wrow .tl .seg{font-size:11px}
+.whead .tlh{flex:1;margin:0}
+.schform .chips{display:flex;gap:6px;width:100%}
+#schedForm .chips button,#cmForm .chips button{flex:1;padding:10px 0;border-radius:10px;background:rgba(55,65,81,.8);color:#9ca3af;font-weight:700}
+#schedForm .chips button.on,#cmForm .chips button.on{background:linear-gradient(135deg,#f97316,#f59e0b);color:#fff}
 .alog{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-size:14px}
 .alog .w{color:#9ca3af;font-size:12px;margin-bottom:2px}
 .dialwrap{display:flex;flex-direction:column;align-items:center;margin:4px 0 16px}
@@ -155,16 +166,16 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   </div>
   <div id="rooms"></div>
   <h2 id="schTitle" class="schh">Horario</h2>
-  <div class="tl big" id="schBar"></div>
-  <div class="tlh"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div>
+  <div class="week" id="schWeek"></div>
   <div id="schedList"></div>
-  <div class="room" id="schedForm">
+  <div class="room schform" id="schedForm">
     <label>Inicio<input id="scTime" type="time"></label>
     <label>Fin<input id="scEnd" type="time"></label>
     <label>Temp.<input id="scTemp" type="number" min="5" max="35" step="0.5" value="21" style="width:80px"></label>
+    <div class="chips" id="scDays"></div>
     <button id="scAdd">Añadir</button>
   </div>
-  <div class="alog note">Toca una sala para ver o programar su horario. Cada día, a la hora de inicio: si está en ECO se activa la calefacción, todas pasan a 20° y esta sala a la temperatura elegida. A la hora de fin: si no hay otro horario en marcha, vuelve a ECO y todas a 15°. Puede tardar hasta 1 minuto.</div>
+  <div class="alog note">Toca una sala para ver o programar su horario. Los días elegidos, a la hora de inicio: si está en ECO se activa la calefacción, todas pasan a 20° y esta sala a la temperatura elegida. A la hora de fin: si no hay otro horario en marcha, vuelve a ECO y todas a 15°. Puede tardar hasta 1 minuto.</div>
   </section>
   <section id="v_audit" hidden>
   <h2>Auditoría</h2>
@@ -176,13 +187,16 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
     <button id="open" class="orb"><span class="oi">🔓</span><span>Abrir portal</span></button>
   </div>
   <div class="alog" id="cmState">Consultando…</div>
-  <h2>Programar modo continuo</h2>
+  <h2 class="schh">Horario · Modo continuo</h2>
+  <div class="week" id="cmWeek"></div>
   <div id="cmList"></div>
-  <div class="room" id="cmForm">
-    <label>Desde<input id="cmFrom" type="time"></label>
-    <label>Hasta<input id="cmTo" type="time"></label>
+  <div class="room schform" id="cmForm">
+    <label>Inicio<input id="cmFrom" type="time"></label>
+    <label>Fin<input id="cmTo" type="time"></label>
+    <div class="chips" id="cmDays"></div>
     <button id="cmAdd">Añadir</button>
   </div>
+  <div class="alog note">Los días elegidos, a la hora de inicio se activa el modo continuo y a la hora de fin se desactiva, salvo que siga otro horario en marcha. Puede tardar hasta 1 minuto.</div>
   <h2>Historial</h2>
   <div id="history">Cargando…</div>
   </section>
@@ -324,7 +338,7 @@ function render() {
     d.innerHTML = `<div class="name"></div><div class="temp">${r.temp.toFixed(1)}° → <b>${r.sp.toFixed(1)}°</b>${r.demand ? ' 🔥' : ''}</div><div class="tl"></div>`;
     d.querySelector('.name').textContent = r.name;
     d.onclick = () => { sel = r.base; render(); };
-    drawBar(d.querySelector('.tl'), r.base, false);
+    drawSegs(d.querySelector('.tl'), sched.filter(x => x.base === r.base), new Date().getDay(), null);
     box.appendChild(d);
   }
   drawDial();
@@ -486,15 +500,8 @@ async function loadCmSched() {
   catch (e) { if (e.message !== 'login') $('cmList').textContent = 'No disponible: ' + e.message; }
 }
 function renderCmSched() {
-  const box = $('cmList'); box.innerHTML = '';
-  if (!cms.length) { box.innerHTML = '<div class="alog">Sin horarios.</div>'; return; }
-  for (const e of [...cms].sort((a, b) => a.time.localeCompare(b.time))) {
-    const div = document.createElement('div'); div.className = 'alog row';
-    const t = document.createElement('div'); t.textContent = '🔁 ' + e.time + '–' + e.end + ' cada día';
-    const del = document.createElement('button'); del.className = 'small'; del.textContent = '🗑';
-    del.onclick = () => saveCmSched(cms.filter(x => x !== e));
-    div.append(t, del); box.appendChild(div);
-  }
+  drawWeek($('cmWeek'), cms, null);
+  schedRows($('cmList'), cms, e => '🔁 ' + e.time + '–' + e.end + ' · ' + daysText(e), e => saveCmSched(cms.filter(x => x !== e)), 'Sin horarios. Añade uno abajo.');
 }
 async function saveCmSched(list) {
   status('Guardando…');
@@ -502,9 +509,10 @@ async function saveCmSched(list) {
   catch (e) { if (e.message !== 'login') status('No se pudieron guardar: ' + e.message, true); }
 }
 $('cmAdd').onclick = () => {
-  const time = $('cmFrom').value, end = $('cmTo').value;
+  const time = $('cmFrom').value, end = $('cmTo').value, days = chipDays($('cmDays'));
   if (!time || !end || time === end) return status('Elige hora de inicio y de fin distintas', true);
-  saveCmSched([...cms, { time, end }]);
+  if (!days.length) return status('Elige al menos un día', true);
+  saveCmSched([...cms, { time, end, days }]);
 };
 async function loadHistory() {
   const s = session(); if (!s) return;
@@ -532,48 +540,88 @@ async function loadSched() {
   catch (e) { if (e.message === 'login') return; schedErr = 'Horarios no disponibles: ' + e.message; }
   render();
 }
+// Shared by the heating and continuous-mode schedules so both screens behave the same. Days use JS numbering (0 = Sunday).
+const WEEK = [1, 2, 3, 4, 5, 6, 0], DL = { 1: 'L', 2: 'M', 3: 'X', 4: 'J', 5: 'V', 6: 'S', 0: 'D' };
 const hm2m = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
-// A schedule without an end time is drawn as a short mark; one that crosses midnight is split in two.
-function segs(e) {
-  const s = hm2m(e.time);
-  if (!e.end) return [[s, Math.min(1440, s + 20)]];
-  const f = hm2m(e.end);
-  return f > s ? [[s, f]] : [[s, 1440], [0, f]];
+const daysOf = e => Array.isArray(e.days) && e.days.length ? e.days : WEEK;
+function daysText(e) {
+  const k = [...daysOf(e)].sort().join();
+  if (k === '0,1,2,3,4,5,6') return 'todos los días';
+  if (k === '1,2,3,4,5') return 'lunes a viernes';
+  if (k === '0,6') return 'fin de semana';
+  return WEEK.filter(d => daysOf(e).includes(d)).map(d => DL[d]).join(' ');
 }
-function drawBar(el, base, labels) {
+// Segments of one schedule on weekday d: a range crossing midnight continues on the next day; one with no end is a short mark.
+function daySegs(e, d) {
+  const s = hm2m(e.time), on = daysOf(e).includes(d);
+  if (!e.end) return on ? [[s, Math.min(1440, s + 20)]] : [];
+  const f = hm2m(e.end), out = [];
+  if (f > s) { if (on) out.push([s, f]); return out; }
+  if (on) out.push([s, 1440]);
+  if (daysOf(e).includes((d + 6) % 7)) out.push([0, f]);
+  return out;
+}
+function drawSegs(el, list, d, label) {
   el.innerHTML = '';
-  for (const e of sched.filter(x => x.base === base)) for (const [a, b] of segs(e)) {
-    const d = document.createElement('div'); d.className = 'seg';
-    d.style.left = a / 14.4 + '%'; d.style.width = Math.max(0.8, (b - a) / 14.4) + '%';
-    if (labels && b - a >= 90) d.textContent = e.temp + '°';
-    el.appendChild(d);
+  for (const e of list) for (const [a, b] of daySegs(e, d)) {
+    const s = document.createElement('div'); s.className = 'seg';
+    s.style.left = a / 14.4 + '%'; s.style.width = Math.max(0.8, (b - a) / 14.4) + '%';
+    if (label && b - a >= 120) s.textContent = label(e);
+    el.appendChild(s);
   }
-  const n = document.createElement('div'), t = new Date(); n.className = 'now';
-  n.style.left = (t.getHours() * 60 + t.getMinutes()) / 14.4 + '%';
-  el.appendChild(n);
+  if (d === new Date().getDay()) {
+    const n = document.createElement('div'), t = new Date(); n.className = 'now';
+    n.style.left = (t.getHours() * 60 + t.getMinutes()) / 14.4 + '%';
+    el.appendChild(n);
+  }
 }
-function renderSched() {
-  const r = cur(), box = $('schedList'); box.innerHTML = '';
-  $('scAdd').disabled = !r || !!schedErr;
-  if (!r) return;
-  $('schTitle').textContent = 'Horario · ' + r.name;
-  drawBar($('schBar'), r.base, true);
-  if (schedErr) { box.innerHTML = '<div class="alog"></div>'; box.firstChild.textContent = schedErr; return; }
-  const mine = sched.filter(x => x.base === r.base).sort((a, b) => a.time.localeCompare(b.time));
-  if (!mine.length) { box.innerHTML = '<div class="alog">Sin horarios para esta sala. Añade uno abajo.</div>'; return; }
-  for (const e of mine) {
+function drawWeek(el, list, label) {
+  el.innerHTML = '<div class="wrow whead"><b></b><div class="tlh"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div></div>';
+  const today = new Date().getDay();
+  for (const d of WEEK) {
+    const row = document.createElement('div'); row.className = 'wrow' + (d === today ? ' today' : '');
+    row.innerHTML = `<b>${DL[d]}</b><div class="tl"></div>`;
+    drawSegs(row.lastChild, list, d, label);
+    el.appendChild(row);
+  }
+}
+function schedRows(box, list, text, onDel, empty) {
+  box.innerHTML = '';
+  if (!list.length) { box.innerHTML = '<div class="alog"></div>'; box.firstChild.textContent = empty; return; }
+  for (const e of [...list].sort((a, b) => a.time.localeCompare(b.time))) {
     const div = document.createElement('div'); div.className = 'alog row';
-    const t = document.createElement('div'); t.textContent = '🕒 ' + e.time + (e.end ? '–' + e.end : '') + ' → ' + e.temp + '°';
+    const t = document.createElement('div'); t.textContent = text(e);
     const del = document.createElement('button'); del.className = 'small'; del.textContent = '🗑';
-    del.onclick = () => saveSched(sched.filter(x => x !== e));
+    del.onclick = () => onDel(e);
     div.append(t, del); box.appendChild(div);
   }
 }
+function initChips(el) {
+  el.innerHTML = '';
+  for (const d of WEEK) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'on'; b.textContent = DL[d]; b.dataset.d = d;
+    b.onclick = () => b.classList.toggle('on');
+    el.appendChild(b);
+  }
+}
+const chipDays = el => [...el.querySelectorAll('button.on')].map(b => +b.dataset.d);
+initChips($('scDays')); initChips($('cmDays'));
+function renderSched() {
+  const r = cur(), box = $('schedList');
+  $('scAdd').disabled = !r || !!schedErr;
+  if (!r) { box.innerHTML = ''; return; }
+  $('schTitle').textContent = 'Horario · ' + r.name;
+  const mine = sched.filter(x => x.base === r.base);
+  drawWeek($('schWeek'), mine, e => e.temp + '°');
+  if (schedErr) { box.innerHTML = '<div class="alog"></div>'; box.firstChild.textContent = schedErr; return; }
+  schedRows(box, mine, e => '🕒 ' + e.time + (e.end ? '–' + e.end : '') + ' · ' + daysText(e) + ' → ' + e.temp + '°', e => saveSched(sched.filter(x => x !== e)), 'Sin horarios para esta sala. Añade uno abajo.');
+}
 $('scAdd').onclick = () => {
-  const r = cur(), time = $('scTime').value, end = $('scEnd').value, temp = +$('scTemp').value, base = r && r.base;
-  if (!r || !time || !temp) { status('Elige hora de inicio y temperatura', true); return; }
+  const r = cur(), time = $('scTime').value, end = $('scEnd').value, temp = +$('scTemp').value, days = chipDays($('scDays'));
+  if (!r || !time || !end || !temp) { status('Elige hora de inicio, de fin y temperatura', true); return; }
   if (end === time) { status('La hora de fin debe ser distinta del inicio', true); return; }
-  saveSched([...sched, { base, name: r.name, time, end, temp }]);
+  if (!days.length) { status('Elige al menos un día', true); return; }
+  saveSched([...sched, { base: r.base, name: r.name, time, end, temp, days }]);
 };
 async function saveSched(list) {
   const s = session(); if (!s) return showLogin();

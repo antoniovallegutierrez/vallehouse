@@ -95,7 +95,21 @@ async function roomBases(up) {
 
 const ECO_TEMP = 15, HOME_TEMP = 20;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const inRange = (s, now) => s.end && (s.time < s.end ? now >= s.time && now < s.end : now >= s.time || now < s.end);
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const daysOf = s => Array.isArray(s.days) && s.days.length ? s.days : ALL_DAYS;
+const prevDay = d => (d + 6) % 7;
+const startsOn = (s, d) => daysOf(s).includes(d);
+// A range that crosses midnight belongs to the day it started, so it ends on the following day.
+const endsOn = (s, d) => daysOf(s).includes(s.end > s.time ? d : prevDay(d));
+const inRange = (s, now, d) => !!s.end && (s.time < s.end
+  ? startsOn(s, d) && now >= s.time && now < s.end
+  : (startsOn(s, d) && now >= s.time) || (now < s.end && daysOf(s).includes(prevDay(d))));
+const cleanDays = d => { const v = Array.isArray(d) ? [...new Set(d.filter(x => Number.isInteger(x) && x >= 0 && x <= 6))].sort() : []; return v.length ? v : ALL_DAYS; };
+function madridNow(date = new Date()) {
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  const g = t => p.find(x => x.type === t).value;
+  return { now: g('hour') + ':' + g('minute'), dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(g('weekday')) };
+}
 
 async function setMode(up, env, eco, overrides) {
   await up.write({ 23: eco ? 1 : 0 });
@@ -111,14 +125,14 @@ async function runSchedules(env) {
   try {
     if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
     const sched = JSON.parse(await env.AUDIT.get('sched') || '[]');
-    const now = new Date().toLocaleString('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false });
-    const starts = sched.filter(s => s.time === now), ends = sched.filter(s => s.end === now);
+    const { now, dow } = madridNow();
+    const starts = sched.filter(s => s.time === now && startsOn(s, dow)), ends = sched.filter(s => s.end === now && endsOn(s, dow));
     if (!starts.length && !ends.length) return;
     up = await uponorSession(env);
     const eco = Number((await up.read([23]))['23']) === 1;
     const temps = {};
     for (const s of starts) temps[s.base + 11] = s.temp;
-    const stillActive = sched.filter(s => !ends.includes(s) && inRange(s, now));
+    const stillActive = sched.filter(s => !ends.includes(s) && inRange(s, now, dow));
     let action;
     if (starts.length) {
       for (const s of ends) if (!(s.base + 11 in temps)) temps[s.base + 11] = HOME_TEMP;
@@ -160,9 +174,10 @@ async function runCmSchedules(env) {
   try {
     if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
     const list = JSON.parse(await env.AUDIT.get('cmsched') || '[]');
-    const now = new Date().toLocaleString('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false });
-    const on = list.some(s => s.time === now);
-    const off = list.some(s => s.end === now) && !list.some(s => s.end !== now && inRange(s, now));
+    const { now, dow } = madridNow();
+    const ending = s => s.end === now && endsOn(s, dow);
+    const on = list.some(s => s.time === now && startsOn(s, dow));
+    const off = list.some(ending) && !list.some(s => !ending(s) && inRange(s, now, dow));
     if (!on && !off) return;
     await nukiAction(env, on ? 6 : 7);
     await logAct(env, 'robot', on ? 'horario: activó el modo continuo' : 'horario: desactivó el modo continuo');
@@ -274,7 +289,7 @@ export default {
         const { entries } = await req.json();
         if (!Array.isArray(entries) || entries.length > 20) return json({ error: 'datos no válidos' }, 400);
         const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
-        const clean = entries.filter(e => hm.test(e.time || '') && hm.test(e.end || '') && e.time !== e.end).map(e => ({ time: e.time, end: e.end }));
+        const clean = entries.filter(e => hm.test(e.time || '') && hm.test(e.end || '') && e.time !== e.end).map(e => ({ time: e.time, end: e.end, days: cleanDays(e.days) }));
         await env.AUDIT.put('cmsched', JSON.stringify(clean));
         await logAct(env, user, 'actualizó los horarios del modo continuo (' + clean.length + ')');
         return json({ ok: true });
@@ -298,7 +313,7 @@ export default {
         if (!Array.isArray(entries) || entries.length > 50) return json({ error: 'datos no válidos' }, 400);
         const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
         const clean = entries.filter(e => Number.isInteger(e.base) && hm.test(e.time || '') && (!e.end || hm.test(e.end)) && typeof e.temp === 'number' && e.temp >= 5 && e.temp <= 35)
-          .map(e => ({ base: e.base, name: String(e.name || '').slice(0, 30), time: e.time, end: e.end || '', temp: Math.round(e.temp * 2) / 2 }));
+          .map(e => ({ base: e.base, name: String(e.name || '').slice(0, 30), time: e.time, end: e.end || '', temp: Math.round(e.temp * 2) / 2, days: cleanDays(e.days) }));
         await env.AUDIT.put('sched', JSON.stringify(clean));
         await logAct(env, user, 'actualizó los horarios (' + clean.length + ')');
         return json({ ok: true });
