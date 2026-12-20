@@ -215,7 +215,7 @@ async function runCmSchedules(env) {
     }
     const text = (on ? 'Se ha iniciado un horario: modo continuo activado. ' : '') +
       (end ? 'Se ha finalizado un horario: ' + (off && !on ? 'modo continuo desactivado.' : 'el modo continuo sigue activo porque hay otro horario.') : '');
-    await notifySchedules(env, 'Timbre programado', text, 'portal');
+    await notifySchedules(env, 'Telefonillo programado', text, 'portal');
   } catch (e) {
     try { await logAct(env, 'robot', 'error en horario del modo continuo: ' + (e.message || e)); } catch {}
   }
