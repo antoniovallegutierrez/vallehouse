@@ -15,6 +15,7 @@
 <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
 body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#111827;color:#f9fafb;padding:env(safe-area-inset-top) 12px 24px}
 h1{font-size:22px;margin:16px 4px 8px;display:flex;justify-content:space-between;align-items:center}
 h2{font-size:17px;margin:4px 4px 10px;color:#fb923c}
@@ -152,6 +153,10 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .sntile.low{border-color:#fbbf24}
 .sntile.alarm{background:rgba(127,29,29,.75);border-color:#f87171;animation:shblink 1.5s infinite}
 @keyframes shblink{50%{box-shadow:0 0 12px rgba(248,113,113,.9)}}
+@media(max-width:600px){.room,.card,.bar button,#login{backdrop-filter:none}}
+input,select{max-width:100%}
+#fzMeter{width:100%;padding:12px;border:1px solid #374151;border-radius:12px;background:#111827;color:#fff;font:inherit;margin:8px 0 16px}
+.fztemp{font-size:64px;font-weight:700;text-align:center;padding:24px 0;color:#93c5fd}
 </style></head>
 <body>
 <h1><img src="icon.png" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
@@ -170,6 +175,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
     <button class="card" data-v="switchbot"><div class="ic">❄️</div><div class="t">Aire acondicionado</div><div class="d">Pulsar el botón del aire</div></button>
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic">💡</div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic">🌡️</div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
+    <button class="card" data-v="freezer"><div class="ic">🧊</div><div class="t">Temperatura congelador</div><div class="d">Termómetro SwitchBot</div></button>
     <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic">📣</div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
     <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
@@ -200,13 +206,15 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <h2 id="schTitle" class="schh">Horario</h2>
   <div class="week" id="schWeek"></div>
   <div id="schedList"></div>
-  <div class="room schform" id="schedForm">
+  <button class="small" id="scNew">＋ Añadir horario</button>
+  <div class="room schform" id="schedForm" hidden>
     <label>Inicio<input id="scTime" type="time"></label>
     <label>Fin<input id="scEnd" type="time"></label>
     <label>Temp.<input id="scTemp" type="number" min="5" max="35" step="0.5" value="21" style="width:80px"></label>
     <div class="chips rooms" id="scRooms"></div>
     <div class="chips" id="scDays"></div>
     <button id="scAdd">Añadir</button>
+    <button id="scDelete" hidden>Eliminar</button><button id="scCancel">Cancelar</button>
   </div>
   <div class="alog note">Toca una sala para ver su horario. Al añadir puedes elegir varias salas a la vez: se crea el mismo horario en cada una. Los días elegidos, a la hora de inicio: si está en ECO se activa la calefacción, todas pasan a 20° y las salas elegidas a su temperatura. A la hora de fin: si no hay otro horario en marcha, vuelve a ECO y todas a 15°. Puede tardar hasta 1 minuto.</div>
   </section>
@@ -223,11 +231,13 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <h2 class="schh">Horario · Modo continuo</h2>
   <div class="week" id="cmWeek"></div>
   <div id="cmList"></div>
-  <div class="room schform" id="cmForm">
+  <button class="small" id="cmNew">＋ Añadir horario</button>
+  <div class="room schform" id="cmForm" hidden>
     <label>Inicio<input id="cmFrom" type="time"></label>
     <label>Fin<input id="cmTo" type="time"></label>
     <div class="chips" id="cmDays"></div>
     <button id="cmAdd">Añadir</button>
+    <button id="cmDelete" hidden>Eliminar</button><button id="cmCancel">Cancelar</button>
   </div>
   <div class="alog note">Los días elegidos, a la hora de inicio se activa el modo continuo y a la hora de fin se desactiva, salvo que siga otro horario en marcha. Puede tardar hasta 1 minuto.</div>
   <h2>Historial</h2>
@@ -242,6 +252,13 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <div class="bigbtns"><button id="sbPress" class="orb" disabled><span class="oi">❄️</span><span id="sbTxt">Pulsar</span></button></div>
   <div class="alog" id="sbState" role="status" aria-live="polite">Selecciona un pulsador.</div>
   </section>
+  <section id="v_freezer" hidden>
+  <h2>Temperatura congelador</h2>
+  <label for="fzMeter">Termómetro SwitchBot</label><select id="fzMeter" disabled></select>
+  <div class="sndev"><div class="fztemp" id="fzTemp">—</div><div class="sngrid" id="fzDetails"></div></div>
+  <div class="alog" id="fzState" role="status" aria-live="polite">Buscando termómetros…</div>
+  <div class="alog note">Elige el termómetro del congelador. Necesita un Hub y servicio en la nube activado. Se consulta cada minuto mientras estás aquí. SwitchBot puede devolver su última lectura, no una medición en directo. Comprueba que tu modelo admite la temperatura del congelador. No sustituye una alarma.</div>
+  </section>
   <section id="v_lights" hidden>
   <h2>Luces</h2>
   <div class="alog" id="shState" role="status" aria-live="polite">Buscando aparatos…</div>
@@ -255,7 +272,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <div id="shSensors"></div>
   <h2 id="shOtherTitle" hidden>Otros aparatos</h2>
   <div id="shOther"></div>
-  <div class="alog note">Estado de Shelly Cloud, actualizado cada minuto mientras estás aquí. Los sensores a pilas pueden mostrar su última lectura o estar dormidos. No sustituye las alarmas del aparato ni de Shelly.</div>
+  <div class="alog note">El lápiz permite poner un nombre propio, compartido en esta app, sin cambiarlo en Shelly. Estado de Shelly Cloud, actualizado cada minuto mientras estás aquí. Los sensores a pilas pueden mostrar su última lectura o estar dormidos. No sustituye las alarmas del aparato ni de Shelly.</div>
   </section>
   <section id="v_notifications" hidden>
   <h2>Notificaciones en este móvil</h2>
@@ -273,6 +290,7 @@ const API = 'https://vallehouse.antonio-valle-gutierrez.workers.dev';
 const PV = 85, ECO = 23, STEP = 0.5;
 const $ = id => document.getElementById(id);
 let sock = null, nextId = 1, pending = {}, rooms = [], timers = {}, eco = 0, connecting = null, view = 'home';
+let modeBusy = false, refreshing = false;
 
 function status(msg, err) { $('status').textContent = msg || ''; $('status').className = err ? 'err' : ''; }
 function creds() { try { return JSON.parse(localStorage.getItem('uhome') || 'null'); } catch { return null; } }
@@ -337,6 +355,8 @@ async function discover() {
 }
 
 async function refresh() {
+  if (modeBusy || refreshing) return;
+  refreshing = true;
   status('Actualizando…');
   try {
     if (!rooms.length) await discover();
@@ -354,7 +374,7 @@ async function refresh() {
   } catch (e) {
     if (e.message === 'login') { status('Error de acceso a la calefacción', true); }
     else status('Sin conexión con el servidor. Pulsa ↻ para reintentar.', true);
-  }
+  } finally { refreshing = false; }
 }
 
 let sel = null, dragging = false;
@@ -401,6 +421,7 @@ function render() {
   renderSched();
 }
 function setSp(r, v) {
+  if (modeBusy) return;
   const lo = r.min > 0 ? r.min : 5, hi = r.max > 0 ? r.max : 35;
   v = Math.min(hi, Math.max(lo, Math.round(v / STEP) * STEP));
   if (v === r.sp) return;
@@ -431,6 +452,8 @@ $('dial').addEventListener('pointercancel', () => { dragging = false; });
 $('dminus').onclick = () => cur() && change(cur(), -STEP);
 $('dplus').onclick = () => cur() && change(cur(), STEP);
 async function setEco(v) {
+  if (modeBusy || refreshing || Object.keys(timers).length) return status('Espera a que termine el cambio anterior.', true);
+  modeBusy = true; $('home').disabled = true; $('away').disabled = true;
   const t = v ? 15 : 20;
   status('Cambiando modo…');
   try {
@@ -441,12 +464,26 @@ async function setEco(v) {
     const vals = {};
     for (const r of rooms) vals[r.base + 11] = t;
     await write(vals);
+    status('Comprobando temperaturas…');
+    for (let i = 0; i < 10; i++) {
+      await new Promise(r => setTimeout(r, 3000));
+      const got = await read(Object.keys(vals));
+      const missing = Object.fromEntries(Object.entries(vals).filter(([id, n]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - n) > 0.05));
+      if (Object.keys(missing).length) await write(missing);
+    }
+    await new Promise(r => setTimeout(r, 3000));
+    const got = await read([ECO, ...Object.keys(vals)]);
+    if (Number(got[ECO]) !== v) throw new Error('modo sin confirmar');
+    if (Object.entries(vals).some(([id, n]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - n) > 0.05)) throw new Error('temperaturas sin confirmar');
     eco = v; for (const r of rooms) r.sp = t; render();
     status((v ? 'Modo ECO' : 'Modo en casa') + ': todas las habitaciones a ' + t + '°');
     logAct((v ? 'activó ECO' : 'quitó ECO') + ' (todas a ' + t + '°)');
-  } catch { status('No se pudo cambiar el modo', true); }
+  } catch { status('No se pudo confirmar el modo y sus temperaturas. Actualiza para comprobarlo.', true); }
+  finally { modeBusy = false; $('home').disabled = false; $('away').disabled = false; }
 }
 function showView(v) {
+  if (v !== 'heating' && !scheduleSaving) { $('schedForm').hidden = true; scEditing = null; }
+  if (v !== 'portal' && !scheduleSaving) { $('cmForm').hidden = true; cmEditing = null; }
   view = v;
   $('v_home').hidden = v !== 'home';
   $('v_heating').hidden = v !== 'heating';
@@ -456,8 +493,10 @@ function showView(v) {
   $('v_shelly').hidden = v !== 'shelly';
   $('v_lights').hidden = v !== 'lights';
   $('v_notifications').hidden = v !== 'notifications';
+  $('v_freezer').hidden = v !== 'freezer';
   $('back').hidden = v === 'home';
-  $('refresh').hidden = v !== 'heating' && v !== 'shelly' && v !== 'lights';
+  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer'].includes(v);
+  $('refresh').disabled = v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
 }
 
 function setDot(v, state) {
@@ -481,7 +520,8 @@ async function homeStatus() {
   })();
   (async () => {
     try {
-      const ds = (await api('/shelly')).devices || [];
+      const ds = await shellySnapshot();
+      renderShelly();
       setDot('lights', ds.some(d => d.switches.some(s => s.on)) ? 'on' : 'off');
       setDot('shelly', ds.some(d => d.smoke === true || d.flood === true) ? 'alarm' : ds.some(shSensor) ? 'on' : 'off');
     } catch (e) { if (e.message !== 'login') { setDot('lights', null); setDot('shelly', null); } }
@@ -508,9 +548,20 @@ function logAct(a) {
   fetch(API + '/log', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ action: a }) }).catch(() => {});
 }
 
+const apiReads = new Map();
 async function api(path, opts = {}) {
   const s = session();
   if (!s) { showLogin(); throw new Error('login'); }
+  const key = s.token + ':' + path;
+  if ((!opts.method || opts.method === 'GET') && apiReads.has(key)) return apiReads.get(key);
+  const request = apiRequest(path, opts, s);
+  if (!opts.method || opts.method === 'GET') {
+    apiReads.set(key, request);
+    try { return await request; } finally { if (apiReads.get(key) === request) apiReads.delete(key); }
+  }
+  return request;
+}
+async function apiRequest(path, opts, s) {
   const r = await fetch(API + path, { ...opts, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token } });
   if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); showLogin(); throw new Error('login'); }
   const d = await r.json();
@@ -534,16 +585,19 @@ function selectBot() {
 }
 async function loadBots() {
   if (sbBusy || sbLoading) return;
-  sbLoading = true; bots = []; $('sbBot').innerHTML = ''; renderBots();
+  const selected = $('sbBot').value;
+  sbLoading = true; renderBots();
   $('sbState').textContent = 'Buscando pulsadores…';
   try {
     bots = (await api('/switchbot')).bots || [];
+    $('sbBot').replaceChildren();
     for (const b of bots) {
       const option = document.createElement('option');
       option.value = b.deviceId; option.textContent = b.name + (b.cloud ? '' : ' (sin nube)');
       $('sbBot').appendChild(option);
     }
-    const available = bots.find(b => b.cloud);
+    const salon = b => b.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('salon');
+    const available = bots.find(b => b.deviceId === selected) || bots.find(salon) || bots.find(b => b.cloud) || bots[0];
     if (available) $('sbBot').value = available.deviceId;
     selectBot();
   } catch (e) { if (e.message !== 'login') $('sbState').textContent = 'No disponible: ' + e.message; }
@@ -565,6 +619,44 @@ $('sbPress').onclick = async () => {
     await new Promise(r => setTimeout(r, 2200));
     sbBusy = false; renderBots();
   }
+};
+
+let fzMeters = [], fzLoading = false, fzDisplayed = null;
+function renderFreezer(meter) {
+  fzDisplayed = meter.deviceId;
+  $('fzTemp').textContent = meter.temperature.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C';
+  $('fzDetails').replaceChildren();
+  if (meter.humidity !== null) snTile($('fzDetails'), '💦', meter.humidity + ' %', 'Humedad');
+  if (meter.battery !== null) snTile($('fzDetails'), '🔋', meter.battery + ' %', 'Pila', meter.battery <= 20 ? 'low' : '');
+  $('fzState').textContent = 'Última lectura de SwitchBot · consultada ' + new Date(meter.checkedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+}
+async function loadFreezer(discoverMeters = false) {
+  if (fzLoading || !session()) return;
+  fzLoading = true; $('fzMeter').disabled = true;
+  if (view === 'freezer') $('refresh').disabled = true;
+  $('fzState').textContent = 'Consultando SwitchBot…';
+  try {
+    if (discoverMeters || !fzMeters.length) {
+      fzMeters = (await api('/switchbot/meters')).meters || [];
+      $('fzMeter').replaceChildren();
+      for (const m of fzMeters) {
+        const o = document.createElement('option'); o.value = m.deviceId; o.textContent = m.name + (m.cloud ? '' : ' (sin nube)'); $('fzMeter').appendChild(o);
+      }
+      const saved = localStorage.getItem('vh_freezer:' + session().user);
+      const selected = fzMeters.find(m => m.deviceId === saved) || fzMeters.find(m => /congel|freezer/i.test(m.name)) || fzMeters.find(m => m.cloud) || fzMeters[0];
+      if (selected) $('fzMeter').value = selected.deviceId;
+    }
+    const id = $('fzMeter').value;
+    if (!id) { $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); $('fzState').textContent = 'No hay termómetros compatibles en tu cuenta de SwitchBot.'; return; }
+    if (id !== fzDisplayed) { $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); }
+    renderFreezer((await api('/switchbot/meters?id=' + encodeURIComponent(id))).meter);
+  } catch (e) {
+    if (e.message !== 'login') $('fzState').textContent = 'No disponible: ' + e.message + '. Los datos visibles pueden ser anteriores.';
+  } finally { fzLoading = false; $('fzMeter').disabled = !fzMeters.length; if (view === 'freezer') $('refresh').disabled = false; }
+}
+$('fzMeter').onchange = () => {
+  localStorage.setItem('vh_freezer:' + session().user, $('fzMeter').value);
+  $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); loadFreezer();
 };
 
 let pushSub = null, pushActive = false, pushBusy = false;
@@ -642,7 +734,13 @@ $('pushTest').onclick = async () => {
   finally { pushBusy = false; renderPush(); }
 };
 
-let shDevices = [], shLoading = false, shBusy = false, shStale = true;
+let shDevices = [], shLoading = false, shBusy = false, shStale = true, shFetchedAt = 0;
+async function shellySnapshot(force = false) {
+  if (!force && !shStale && Date.now() - shFetchedAt < 15000) return shDevices;
+  const ds = (await api('/shelly')).devices || [];
+  shDevices = ds; shStale = false; shFetchedAt = Date.now();
+  return ds;
+}
 function shSensor(d) { return d.temps.length || d.smoke !== null || d.flood !== null || d.battery !== null; }
 function snTile(grid, icon, value, label, cls) {
   const t = document.createElement('div'); t.className = 'sntile' + (cls ? ' ' + cls : '');
@@ -654,7 +752,7 @@ function snTile(grid, icon, value, label, cls) {
 function renderShelly() {
   const lights = $('shLights'), sensors = $('shSensors'), other = $('shOther');
   lights.replaceChildren(); sensors.replaceChildren(); other.replaceChildren();
-  $('refresh').disabled = (view === 'shelly' || view === 'lights') && (shLoading || shBusy);
+  if (view === 'shelly' || view === 'lights') $('refresh').disabled = shLoading || shBusy;
   for (const d of shDevices) {
     for (const s of d.switches) {
       const b = document.createElement('button'); b.className = 'shlight' + (s.on ? ' on' : '');
@@ -680,7 +778,9 @@ function renderShelly() {
       const h = document.createElement('div'); h.className = 'sndevh';
       const nm = document.createElement('b'); nm.textContent = d.name;
       const st = document.createElement('span'); st.className = 'note'; st.textContent = d.online ? 'Conectado' : 'Sin conexión · última lectura';
-      h.append(nm, st); dev.appendChild(h);
+      const rename = document.createElement('button'); rename.className = 'small'; rename.textContent = '✎'; rename.setAttribute('aria-label', 'Cambiar nombre de ' + d.name);
+      rename.onclick = () => renameSensor(d, dev);
+      h.append(nm, st, rename); dev.appendChild(h);
       const grid = document.createElement('div'); grid.className = 'sngrid';
       for (const t of d.temps) {
         snTile(grid, '🌡️', t.tC.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + '°', 'Temperatura');
@@ -701,13 +801,29 @@ function renderShelly() {
   if (!sensors.childElementCount && shDevices.length) sensors.innerHTML = '<div class="alog note">No hay sensores compatibles en tu cuenta de Shelly.</div>';
   $('shOtherTitle').hidden = !other.childElementCount;
 }
+function renameSensor(d, dev) {
+  if (dev.querySelector('form')) return;
+  const form = document.createElement('form'), input = document.createElement('input');
+  input.value = d.name; input.maxLength = 60; input.setAttribute('aria-label', 'Nombre del sensor');
+  const save = document.createElement('button'); save.textContent = 'Guardar'; save.className = 'small';
+  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancelar'; cancel.className = 'small'; cancel.onclick = () => form.remove();
+  form.append(input, save, cancel); dev.appendChild(form); input.focus(); input.select();
+  form.onsubmit = async e => {
+    e.preventDefault(); save.disabled = true; cancel.disabled = true;
+    try {
+      await api('/shelly/alias', { method: 'POST', body: JSON.stringify({ id: d.id, name: input.value.trim() }) });
+      await loadShelly(true); status('Nombre del sensor guardado');
+    } catch (e) { if (e.message !== 'login') status('No se pudo guardar: ' + e.message, true); }
+    finally { save.disabled = false; cancel.disabled = false; }
+  };
+}
 function shStatus(m) { $('shState').textContent = m; $('snState').textContent = m; }
-async function loadShelly() {
+async function loadShelly(force = false) {
   if (shLoading || shBusy || !session()) return;
   shLoading = true; renderShelly(); shStatus('Consultando Shelly…');
   try {
-    shDevices = (await api('/shelly')).devices || []; shStale = false;
-    shStatus(shDevices.length ? 'Actualizado ' + new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'No hay aparatos en esta cuenta. Activa Shelly Cloud en tus aparatos.');
+    await shellySnapshot(force);
+    shStatus(shDevices.length ? 'Actualizado ' + new Date(shFetchedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'No hay aparatos en esta cuenta. Activa Shelly Cloud en tus aparatos.');
   } catch (e) {
     shStale = true;
     if (e.message !== 'login') shStatus('No disponible: ' + e.message + (shDevices.length ? '. Se muestran datos anteriores.' : ''));
@@ -724,10 +840,10 @@ async function switchShelly(d, s) {
     shStale = true; shBusy = false; renderShelly(); return;
   }
   shBusy = false;
-  await loadShelly();
+  await loadShelly(true);
 }
 
-let cm = null, cms = [];
+let cm = null, cms = [], cmSchedLoading = false;
 function renderCm() {
   const b = $('cm');
   b.disabled = cm === null;
@@ -751,23 +867,29 @@ $('cm').onclick = async () => {
   renderCm();
 };
 async function loadCmSched() {
+  if (scheduleSaving) return;
+  cmSchedLoading = true; cmEditing = null; $('cmForm').hidden = true;
   try { cms = (await api('/cmsched')).entries || []; renderCmSched(); }
   catch (e) { if (e.message !== 'login') $('cmList').textContent = 'No disponible: ' + e.message; }
+  finally { cmSchedLoading = false; }
 }
 function renderCmSched() {
   drawWeek($('cmWeek'), cms, null);
-  schedRows($('cmList'), cms, e => '🔁 ' + e.time + '–' + e.end + ' · ' + daysText(e), e => saveCmSched(cms.filter(x => x !== e)), 'Sin horarios. Añade uno abajo.');
+  schedRows($('cmList'), cms, e => '🔁 ' + e.time + '–' + e.end + ' · ' + daysText(e), editCmSched, 'Sin horarios. Pulsa Añadir horario.');
 }
 async function saveCmSched(list) {
+  if (scheduleSaving) return;
+  scheduleControls(true);
   status('Guardando…');
-  try { await api('/cmsched', { method: 'POST', body: JSON.stringify({ entries: list }) }); cms = list; renderCmSched(); status('Horarios del modo continuo guardados'); }
+  try { await api('/cmsched', { method: 'POST', body: JSON.stringify({ entries: list }) }); cms = list; $('cmForm').hidden = true; cmEditing = null; renderCmSched(); status('Horarios del modo continuo guardados'); }
   catch (e) { if (e.message !== 'login') status('No se pudieron guardar: ' + e.message, true); }
+  finally { scheduleControls(false); }
 }
 $('cmAdd').onclick = () => {
   const time = $('cmFrom').value, end = $('cmTo').value, days = chipDays($('cmDays'));
   if (!time || !end || time === end) return status('Elige hora de inicio y de fin distintas', true);
   if (!days.length) return status('Elige al menos un día', true);
-  saveCmSched([...cms, { time, end, days }]);
+  saveCmSched([...cms.filter(e => e !== cmEditing), { time, end, days }]);
 };
 async function loadHistory() {
   const s = session(); if (!s) return;
@@ -791,6 +913,8 @@ async function loadHistory() {
 
 let sched = [], schedErr = 'Cargando horarios…';
 async function loadSched() {
+  if (scheduleSaving) return;
+  schedErr = 'Cargando horarios…'; scEditing = null; $('schedForm').hidden = true;
   try { sched = (await api('/sched')).entries || []; schedErr = ''; }
   catch (e) { if (e.message === 'login') return; schedErr = 'Horarios no disponibles: ' + e.message; }
   render();
@@ -840,15 +964,15 @@ function drawWeek(el, list, label) {
     el.appendChild(row);
   }
 }
-function schedRows(box, list, text, onDel, empty) {
+function schedRows(box, list, text, onEdit, empty) {
   box.innerHTML = '';
   if (!list.length) { box.innerHTML = '<div class="alog"></div>'; box.firstChild.textContent = empty; return; }
   for (const e of [...list].sort((a, b) => a.time.localeCompare(b.time))) {
     const div = document.createElement('div'); div.className = 'alog row';
     const t = document.createElement('div'); t.textContent = text(e);
-    const del = document.createElement('button'); del.className = 'small'; del.textContent = '🗑';
-    del.onclick = () => onDel(e);
-    div.append(t, del); box.appendChild(div);
+    const edit = document.createElement('button'); edit.className = 'small'; edit.textContent = '✎'; edit.setAttribute('aria-label', 'Editar horario ' + e.time);
+    edit.onclick = () => onEdit(e);
+    div.append(t, edit); box.appendChild(div);
   }
 }
 function initChips(el) {
@@ -861,11 +985,37 @@ function initChips(el) {
 }
 const chipDays = el => [...el.querySelectorAll('button.on')].map(b => +b.dataset.d);
 initChips($('scDays')); initChips($('cmDays'));
+let scEditing = null, cmEditing = null, scheduleSaving = false;
+function scheduleControls(busy) {
+  scheduleSaving = busy;
+  for (const el of document.querySelectorAll('#schedForm button,#schedForm input,#cmForm button,#cmForm input,#scNew,#cmNew,#schedList button,#cmList button')) el.disabled = busy;
+}
+function chooseDays(el, entry) { for (const b of el.children) b.classList.toggle('on', daysOf(entry || {}).includes(+b.dataset.d)); }
+function editSched(e = null) {
+  if (!cur() || schedErr || scheduleSaving) return;
+  scEditing = e; $('schedForm').hidden = false;
+  $('scTime').value = e?.time || ''; $('scEnd').value = e?.end || ''; $('scTemp').value = e?.temp ?? 21;
+  chooseDays($('scDays'), e);
+  for (const b of $('scRooms').children) b.classList.toggle('on', +b.dataset.base === (e?.base ?? cur().base));
+  $('scAdd').textContent = e ? 'Guardar cambios' : 'Añadir'; $('scDelete').hidden = !e;
+}
+function editCmSched(e = null) {
+  if (scheduleSaving || cmSchedLoading) return;
+  cmEditing = e; $('cmForm').hidden = false;
+  $('cmFrom').value = e?.time || ''; $('cmTo').value = e?.end || ''; chooseDays($('cmDays'), e);
+  $('cmAdd').textContent = e ? 'Guardar cambios' : 'Añadir'; $('cmDelete').hidden = !e;
+}
+$('scNew').onclick = () => editSched(); $('cmNew').onclick = () => editCmSched();
+$('scCancel').onclick = () => { $('schedForm').hidden = true; scEditing = null; };
+$('cmCancel').onclick = () => { $('cmForm').hidden = true; cmEditing = null; };
+$('scDelete').onclick = () => { if (scEditing && confirm('¿Eliminar este horario?')) saveSched(sched.filter(e => e !== scEditing)); };
+$('cmDelete').onclick = () => { if (cmEditing && confirm('¿Eliminar este horario?')) saveCmSched(cms.filter(e => e !== cmEditing)); };
 let roomChipKey = '';
 // Rebuilt only when the room list or the selected room changes, so the periodic refresh does not wipe a selection in progress.
 function renderRoomChips(r) {
   const key = rooms.map(x => x.base + x.name).join() + '|' + r.base;
   if (key === roomChipKey) return;
+  if (roomChipKey && scEditing?.base !== r.base) { $('schedForm').hidden = true; scEditing = null; }
   roomChipKey = key;
   const el = $('scRooms'); el.innerHTML = '';
   for (const x of rooms) {
@@ -876,14 +1026,14 @@ function renderRoomChips(r) {
 }
 function renderSched() {
   const r = cur(), box = $('schedList');
-  $('scAdd').disabled = !r || !!schedErr;
+  $('scAdd').disabled = scheduleSaving || !r || !!schedErr;
   if (!r) { box.innerHTML = ''; return; }
   $('schTitle').textContent = 'Horario · ' + r.name;
   renderRoomChips(r);
   const mine = sched.filter(x => x.base === r.base);
   drawWeek($('schWeek'), mine, e => e.temp + '°');
   if (schedErr) { box.innerHTML = '<div class="alog"></div>'; box.firstChild.textContent = schedErr; return; }
-  schedRows(box, mine, e => '🕒 ' + e.time + (e.end ? '–' + e.end : '') + ' · ' + daysText(e) + ' → ' + e.temp + '°', e => saveSched(sched.filter(x => x !== e)), 'Sin horarios para esta sala. Añade uno abajo.');
+  schedRows(box, mine, e => '🕒 ' + e.time + (e.end ? '–' + e.end : '') + ' · ' + daysText(e) + ' → ' + e.temp + '°', editSched, 'Sin horarios para esta sala. Pulsa Añadir horario.');
 }
 $('scAdd').onclick = () => {
   const time = $('scTime').value, end = $('scEnd').value, temp = +$('scTemp').value, days = chipDays($('scDays'));
@@ -892,18 +1042,22 @@ $('scAdd').onclick = () => {
   if (!time || !end || !temp) { status('Elige hora de inicio, de fin y temperatura', true); return; }
   if (end === time) { status('La hora de fin debe ser distinta del inicio', true); return; }
   if (!days.length) { status('Elige al menos un día', true); return; }
-  saveSched([...sched, ...chosen.map(x => ({ base: x.base, name: x.name, time, end, temp, days }))]);
+  if (!Number.isFinite(temp) || temp < 5 || temp > 35) return status('La temperatura debe estar entre 5 y 35°', true);
+  saveSched([...sched.filter(e => e !== scEditing), ...chosen.map(x => ({ base: x.base, name: x.name, time, end, temp, days }))]);
 };
 async function saveSched(list) {
+  if (scheduleSaving) return;
   const s = session(); if (!s) return showLogin();
+  scheduleControls(true);
   status('Guardando horarios…');
   try {
     const r = await fetch(API + '/sched', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ entries: list }) });
     if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
     const d = await r.json();
-    if (r.ok && d.ok) { sched = list; render(); status('Horarios guardados'); }
+    if (r.ok && d.ok) { sched = list; $('schedForm').hidden = true; scEditing = null; render(); status('Horarios guardados'); }
     else status('No se pudieron guardar: ' + (d.error || r.status), true);
   } catch { status('Sin conexión.', true); }
+  finally { scheduleControls(false); }
 }
 
 async function loadAudit() {
@@ -964,27 +1118,30 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'switchbot') loadBots();
   if (c.dataset.v === 'shelly' || c.dataset.v === 'lights') loadShelly();
   if (c.dataset.v === 'notifications') loadPush();
+  if (c.dataset.v === 'freezer') loadFreezer(true);
 };
 $('back').onclick = () => { showView('home'); status(''); homeStatus(); };
 $('logout').onclick = async () => {
   if (pushBusy) return status('Espera a que termine la operación de notificaciones.', true);
   $('logout').disabled = true;
   try { await removePush(); } catch {}
-  localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
+  localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('sbBot').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
 };
-$('refresh').onclick = () => view === 'shelly' || view === 'lights' ? loadShelly() : refresh();
+$('refresh').onclick = () => view === 'freezer' ? loadFreezer(true) : view === 'shelly' || view === 'lights' ? loadShelly(true) : refresh();
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (sock) sock.close(); sock = null; }
   else if (creds() && view === 'heating') refresh();
-  else if (session() && (view === 'shelly' || view === 'lights')) loadShelly();
+  else if (session() && (view === 'shelly' || view === 'lights')) loadShelly(true);
   else if (session() && view === 'notifications') loadPush();
   else if (session() && view === 'home') homeStatus();
+  else if (session() && view === 'freezer') loadFreezer();
 });
 setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
-setInterval(() => { if ((view === 'shelly' || view === 'lights') && !document.hidden && session()) loadShelly(); }, 60000);
+setInterval(() => { if ((view === 'shelly' || view === 'lights') && !document.hidden && session() && !$('shSensors').querySelector('form')) loadShelly(true); }, 60000);
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
+setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 if (creds() && session()) {
   const target = new URLSearchParams(location.search).get('v');

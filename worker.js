@@ -1,4 +1,4 @@
-// Valle's House: usuarios, claves de Uponor y apertura del Nuki Opener.
+// Valle's House · revisión: confort-verificado-congelador-1.
 // Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET, SHELLY_HOST, SHELLY_KEY. Binding KV obligatorio: AUDIT.
 const ORIGIN = 'https://antoniovallegutierrez.github.io';
 const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
@@ -144,7 +144,22 @@ async function setMode(up, env, eco, overrides) {
   await sleep(Number(env.MODE_DELAY_MS ?? 3000));
   const vals = {};
   for (const b of await roomBases(up)) vals[b + 11] = eco ? ECO_TEMP : HOME_TEMP;
-  await up.write(Object.assign(vals, overrides));
+  await writeConfirmed(up, Object.assign(vals, overrides), Number(env.MODE_VERIFY_MS ?? 3000), 10);
+  if (Number((await up.read([23]))['23']) !== (eco ? 1 : 0)) throw new Error('No se confirmó el modo de calefacción');
+}
+
+async function writeConfirmed(up, vals, delay = 1000, rounds = 3) {
+  await up.write(vals);
+  // An early matching read can precede the module's delayed mode rewrite. Observe the whole window.
+  for (let i = 0; i < rounds; i++) {
+    await sleep(delay);
+    const got = await up.read(Object.keys(vals));
+    const missing = Object.fromEntries(Object.entries(vals).filter(([id, v]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - v) > 0.05));
+    if (Object.keys(missing).length) await up.write(missing);
+  }
+  await sleep(delay);
+  const got = await up.read(Object.keys(vals));
+  if (Object.entries(vals).some(([id, v]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - v) > 0.05)) throw new Error('No se confirmó la temperatura de todas las salas');
 }
 
 async function runSchedules(env) {
@@ -162,17 +177,17 @@ async function runSchedules(env) {
     const stillActive = sched.filter(s => !ends.includes(s) && inRange(s, now, dow));
     let action;
     if (starts.length) {
-      for (const s of ends) if (!(s.base + 11 in temps)) temps[s.base + 11] = HOME_TEMP;
+      for (const s of ends) if (!(s.base + 11 in temps) && !stillActive.some(a => a.base === s.base)) temps[s.base + 11] = HOME_TEMP;
       if (eco) { await setMode(up, env, false, temps); action = 'quitó ECO, todas a 20° salvo '; }
-      else { await up.write(temps); action = ''; }
+      else { await writeConfirmed(up, temps); action = ''; }
       action += starts.map(s => s.name + ' ' + s.temp + '°').join(', ');
     } else if (!stillActive.length) {
       if (!eco) await setMode(up, env, true, {});
       action = 'fin de ' + ends.map(s => s.name).join(', ') + ': activó ECO, todas a 15°';
     } else {
-      const v = {}; for (const s of ends) v[s.base + 11] = HOME_TEMP;
-      await up.write(v);
-      action = 'fin de ' + ends.map(s => s.name).join(', ') + ': a 20° (sigue otro horario)';
+      const v = {}; for (const s of ends) if (!stillActive.some(a => a.base === s.base)) v[s.base + 11] = HOME_TEMP;
+      if (Object.keys(v).length) await writeConfirmed(up, v);
+      action = 'fin de ' + ends.map(s => s.name).join(', ') + ': conserva los horarios activos; salas sin otro horario a 20°';
     }
     await logAct(env, 'robot', 'horario: ' + action);
     up.close(); up = null;
@@ -249,6 +264,20 @@ async function switchbotBots(env) {
   return d.deviceList.filter(b => b.deviceType === 'Bot').map(b => ({
     deviceId: b.deviceId, name: String(b.deviceName || 'Bot').slice(0, 80), cloud: b.enableCloudService === true
   }));
+}
+
+async function switchbotMeters(env, id) {
+  const d = await switchbotRequest(env, '/devices');
+  if (!Array.isArray(d?.deviceList)) throw new Error('Lista de SwitchBot no válida');
+  const types = ['Meter', 'Meter Plus', 'Meter Plus (JP)', 'Meter Plus (US)', 'Outdoor Meter', 'Meter Pro', 'Meter Pro CO2', 'Meter Pro (CO2 Monitor)'];
+  const meters = d.deviceList.filter(x => types.includes(x.deviceType)).map(x => ({ deviceId: x.deviceId, name: String(x.deviceName || 'Termómetro').slice(0, 80), cloud: x.enableCloudService === true }));
+  if (!id) return { meters };
+  const meter = meters.find(x => x.deviceId === id);
+  if (!meter) throw new Error('Termómetro no encontrado en tu cuenta');
+  if (!meter.cloud) throw new Error('Activa el servicio en la nube del termómetro y vincúlalo a tu Hub en SwitchBot');
+  const state = await switchbotRequest(env, '/devices/' + encodeURIComponent(id) + '/status');
+  if (num(state?.temperature) === null) throw new Error('El termómetro no ha enviado una temperatura válida');
+  return { meter: { ...meter, temperature: state.temperature, humidity: num(state.humidity), battery: num(state.battery), checkedAt: new Date().toISOString() } };
 }
 
 // Shelly Cloud: device list from /device/all_status (documented under Real Time Events), names and on/off via the v2 API.
@@ -332,7 +361,8 @@ async function shellyDevices(env) {
       }
     } catch { break; }
   }
-  for (const x of devs) x.name = names[x.id] || x.code + ' ' + x.id.slice(-4);
+  const aliases = kv ? JSON.parse(await kv.get('shelly_alias') || '{}') : {};
+  for (const x of devs) x.name = aliases[x.id] || names[x.id] || x.code + ' ' + x.id.slice(-4);
   if (kv) {
     if (JSON.stringify(names) !== cachedNames) await kv.put('shelly_names', JSON.stringify(names), { expirationTtl: 86400 });
     const known = {};
@@ -510,6 +540,26 @@ export default {
           if (path === '/switchbot/press') await logAct(env, user, 'no se confirmó la pulsación de SwitchBot: ' + e.message);
           return json({ error: e.message }, 502);
         }
+      }
+      if (path === '/switchbot/meters') {
+        if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
+        const id = new URL(req.url).searchParams.get('id');
+        if (id !== null && !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return json({ error: 'Termómetro no válido' }, 400);
+        try { return json(await switchbotMeters(env, id)); }
+        catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/shelly/alias') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        if (!env.AUDIT) return json({ error: 'falta el KV AUDIT' }, 500);
+        let body;
+        try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
+        const { id, name } = body || {};
+        if (typeof id !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(id) || typeof name !== 'string' || name.trim().length > 60) return json({ error: 'datos no válidos' }, 400);
+        const aliases = JSON.parse(await env.AUDIT.get('shelly_alias') || '{}');
+        if (name.trim()) aliases[id] = name.trim(); else delete aliases[id];
+        await env.AUDIT.put('shelly_alias', JSON.stringify(aliases));
+        await logAct(env, user, 'cambió el nombre de un sensor');
+        return json({ ok: true });
       }
       if (path === '/shelly' || path === '/shelly/switch') {
         if (req.method !== (path === '/shelly' ? 'GET' : 'POST')) return json({ error: 'método no permitido' }, 405);
