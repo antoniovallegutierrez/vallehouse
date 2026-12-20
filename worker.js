@@ -1,4 +1,4 @@
-// Valle's House · revisión: confort-verificado-congelador-1.
+// Valle's House · revisión: nombres-shelly-19-grados-2.
 // Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET, SHELLY_HOST, SHELLY_KEY. Binding KV obligatorio: AUDIT.
 const ORIGIN = 'https://antoniovallegutierrez.github.io';
 const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
@@ -120,7 +120,7 @@ async function roomBases(up) {
   return out;
 }
 
-const ECO_TEMP = 15, HOME_TEMP = 20;
+const ECO_TEMP = 15, HOME_TEMP = 19;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const daysOf = s => Array.isArray(s.days) && s.days.length ? s.days : ALL_DAYS;
@@ -178,7 +178,7 @@ async function runSchedules(env) {
     let action;
     if (starts.length) {
       for (const s of ends) if (!(s.base + 11 in temps) && !stillActive.some(a => a.base === s.base)) temps[s.base + 11] = HOME_TEMP;
-      if (eco) { await setMode(up, env, false, temps); action = 'quitó ECO, todas a 20° salvo '; }
+      if (eco) { await setMode(up, env, false, temps); action = 'quitó ECO, todas a ' + HOME_TEMP + '° salvo '; }
       else { await writeConfirmed(up, temps); action = ''; }
       action += starts.map(s => s.name + ' ' + s.temp + '°').join(', ');
     } else if (!stillActive.length) {
@@ -187,7 +187,7 @@ async function runSchedules(env) {
     } else {
       const v = {}; for (const s of ends) if (!stillActive.some(a => a.base === s.base)) v[s.base + 11] = HOME_TEMP;
       if (Object.keys(v).length) await writeConfirmed(up, v);
-      action = 'fin de ' + ends.map(s => s.name).join(', ') + ': conserva los horarios activos; salas sin otro horario a 20°';
+      action = 'fin de ' + ends.map(s => s.name).join(', ') + ': conserva los horarios activos; salas sin otro horario a ' + HOME_TEMP + '°';
     }
     await logAct(env, 'robot', 'horario: ' + action);
     up.close(); up = null;
@@ -341,6 +341,22 @@ function shellyParse(st) {
   out.temps.sort((a, b) => a.ch - b.ch);
   return out.id ? out : null;
 }
+// Names typed in the Shelly app live in the cloud account, not always in the device settings.
+async function shellyCloudNames(env, kv) {
+  const cached = kv ? await kv.get('shelly_cloud_names') : null;
+  if (cached) return JSON.parse(cached);
+  const out = {};
+  try {
+    const d = await shellyFetch(env, '/interface/device/list', { form: {} });
+    const list = d && d.data && (d.data.devices || d.data);
+    for (const v of Array.isArray(list) ? list : Object.values(list && typeof list === 'object' ? list : {})) {
+      if (v && typeof v === 'object' && v.id != null && typeof v.name === 'string' && v.name.trim()) out[String(v.id).toLowerCase()] = v.name.trim().slice(0, 60);
+    }
+  } catch {}
+  // Short cache so a rename in the Shelly app shows up within ten minutes without slowing every visit.
+  if (kv) await kv.put('shelly_cloud_names', JSON.stringify(out), { expirationTtl: 600 });
+  return out;
+}
 async function shellyDevices(env) {
   const d = await shellyFetch(env, '/device/all_status', { form: { show_info: 'true', no_shared: 'true' } });
   if (!d || d.isok !== true || !d.data || !d.data.devices_status || typeof d.data.devices_status !== 'object') throw new Error('Shelly: clave o servidor no válidos');
@@ -348,7 +364,8 @@ async function shellyDevices(env) {
   const kv = env.AUDIT && typeof env.AUDIT.get === 'function' ? env.AUDIT : null;
   const cachedNames = kv ? await kv.get('shelly_names') || '{}' : '{}';
   const names = JSON.parse(cachedNames);
-  const missing = devs.map(x => x.id).filter(id => !(id in names));
+  const cloud = await shellyCloudNames(env, kv);
+  const missing = devs.map(x => x.id).filter(id => !(id in names) && !cloud[id.toLowerCase()]);
   // At most three batches of ten per visit; any remaining names are fetched on the next one.
   for (let i = 0; i < missing.length && i < 30; i += 10) {
     const ids = missing.slice(i, i + 10);
@@ -362,7 +379,7 @@ async function shellyDevices(env) {
     } catch { break; }
   }
   const aliases = kv ? JSON.parse(await kv.get('shelly_alias') || '{}') : {};
-  for (const x of devs) x.name = aliases[x.id] || names[x.id] || x.code + ' ' + x.id.slice(-4);
+  for (const x of devs) x.name = aliases[x.id] || cloud[x.id.toLowerCase()] || names[x.id] || x.code + ' ' + x.id.slice(-4);
   if (kv) {
     if (JSON.stringify(names) !== cachedNames) await kv.put('shelly_names', JSON.stringify(names), { expirationTtl: 86400 });
     const known = {};

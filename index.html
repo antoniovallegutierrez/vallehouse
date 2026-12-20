@@ -8,8 +8,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Valle's House">
 <meta name="theme-color" content="#111827">
-<link rel="apple-touch-icon" href="icon.png">
-<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png?v=2">
+<link rel="icon" href="icon.png?v=2">
 <link rel="manifest" href="manifest.json">
 <title>Valle's House</title>
 <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
@@ -124,7 +124,6 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .orb.on{background:radial-gradient(circle at 30% 25%,#fbbf24,#c2410c);animation:pulse 2s infinite}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 4px rgba(251,191,36,.25),0 0 30px rgba(251,146,60,.6)}50%{box-shadow:0 0 0 14px rgba(251,191,36,.08),0 0 55px rgba(251,146,60,.9)}}
 .orb:disabled{opacity:.5}
-#sbBot{width:100%;padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit;margin:8px 0 12px}
 .alog.row{display:flex;justify-content:space-between;align-items:center}
 #cmForm{flex-wrap:wrap;gap:8px}
 #cmForm input{padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit}
@@ -157,9 +156,11 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 input,select{max-width:100%}
 #fzMeter{width:100%;padding:12px;border:1px solid #374151;border-radius:12px;background:#111827;color:#fff;font:inherit;margin:8px 0 16px}
 .fztemp{font-size:64px;font-weight:700;text-align:center;padding:24px 0;color:#93c5fd}
+.edit{font-size:24px;line-height:1;min-width:48px;min-height:48px;padding:8px 12px;border-radius:12px;background:rgba(55,65,81,.85);color:#fff}
+.card .fzcard{font-size:30px;font-weight:800;margin-top:6px;color:#93c5fd;letter-spacing:-1px;white-space:nowrap}
 </style></head>
 <body>
-<h1><img src="icon.png" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
+<h1><img src="icon.png?v=2" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
 <div id="status"></div>
 <form id="login" hidden>
   <label>Usuario<input id="did" autocapitalize="none" autocomplete="username" required></label>
@@ -172,17 +173,18 @@ input,select{max-width:100%}
   <div class="cards">
     <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
     <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic">🔔</div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
-    <button class="card" data-v="switchbot"><div class="ic">❄️</div><div class="t">Aire acondicionado</div><div class="d">Pulsar el botón del aire</div></button>
+    <button class="card" data-v="switchbot"><div class="ic">🌬️</div><div class="t">Climatización</div><div class="d">Calor o frío Daikin</div></button>
+    <button class="card" data-v="awning"><div class="ic">⛱️</div><div class="t">Toldo</div><div class="d">Pulsar el botón del toldo</div></button>
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic">💡</div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic">🌡️</div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
-    <button class="card" data-v="freezer"><div class="ic">🧊</div><div class="t">Temperatura congelador</div><div class="d">Termómetro SwitchBot</div></button>
+    <button class="card" data-v="freezer"><div class="ic">🧊</div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
     <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic">📣</div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
     <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
   </div>
   </section>
   <section id="v_heating" hidden>
-  <div class="bar"><button id="home">En casa (20°)</button><button id="away">ECO (15°)</button></div>
+  <div class="bar"><button id="home">En casa (19°)</button><button id="away">ECO (15°)</button></div>
   <div class="dialwrap">
     <svg id="dial" viewBox="0 0 300 300">
       <defs>
@@ -216,7 +218,7 @@ input,select{max-width:100%}
     <button id="scAdd">Añadir</button>
     <button id="scDelete" hidden>Eliminar</button><button id="scCancel">Cancelar</button>
   </div>
-  <div class="alog note">Toca una sala para ver su horario. Al añadir puedes elegir varias salas a la vez: se crea el mismo horario en cada una. Los días elegidos, a la hora de inicio: si está en ECO se activa la calefacción, todas pasan a 20° y las salas elegidas a su temperatura. A la hora de fin: si no hay otro horario en marcha, vuelve a ECO y todas a 15°. Puede tardar hasta 1 minuto.</div>
+  <div class="alog note">Toca una sala para ver su horario. Al añadir puedes elegir varias salas a la vez: se crea el mismo horario en cada una. Los días elegidos, a la hora de inicio: si está en ECO se activa la calefacción, todas pasan a 19° y las salas elegidas a su temperatura. A la hora de fin: si no hay otro horario en marcha, vuelve a ECO y todas a 15°. Puede tardar hasta 1 minuto.</div>
   </section>
   <section id="v_audit" hidden>
   <h2>Auditoría</h2>
@@ -244,13 +246,18 @@ input,select{max-width:100%}
   <div id="history">Cargando…</div>
   </section>
   <section id="v_switchbot" hidden>
-  <h2>Aire acondicionado</h2>
-  <div class="alog">Se usa la duración configurada en SwitchBot, actualmente 2 segundos. La app no cambia ese ajuste.</div>
-  <label for="sbBot">Pulsador</label>
-  <select id="sbBot" disabled></select>
+  <h2>Climatización</h2>
+  <div class="bigbtns" id="sbList" style="flex-wrap:wrap"></div>
+  <div class="alog" id="sbState" role="status" aria-live="polite">Buscando pulsadores…</div>
   <button class="small" id="sbRefresh">Actualizar dispositivos</button>
-  <div class="bigbtns"><button id="sbPress" class="orb" disabled><span class="oi">❄️</span><span id="sbTxt">Pulsar</span></button></div>
-  <div class="alog" id="sbState" role="status" aria-live="polite">Selecciona un pulsador.</div>
+  <div class="alog note">Cada botón pulsa el termostato Daikin de esa sala con la duración configurada en SwitchBot (2 segundos). Enciende la bomba de calor en invierno o el aire en verano, según el termostato.</div>
+  </section>
+  <section id="v_awning" hidden>
+  <h2>Toldo</h2>
+  <div class="bigbtns" id="awList" style="flex-wrap:wrap"></div>
+  <div class="alog" id="awState" role="status" aria-live="polite">Buscando pulsadores…</div>
+  <button class="small" id="awRefresh">Actualizar dispositivos</button>
+  <div class="alog note">Aparecen aquí los Bots de SwitchBot con «toldo» en el nombre. Cada toque envía una sola pulsación.</div>
   </section>
   <section id="v_freezer" hidden>
   <h2>Temperatura congelador</h2>
@@ -454,7 +461,7 @@ $('dplus').onclick = () => cur() && change(cur(), STEP);
 async function setEco(v) {
   if (modeBusy || refreshing || Object.keys(timers).length) return status('Espera a que termine el cambio anterior.', true);
   modeBusy = true; $('home').disabled = true; $('away').disabled = true;
-  const t = v ? 15 : 20;
+  const t = v ? 15 : 19;
   status('Cambiando modo…');
   try {
     if (!rooms.length) await discover();
@@ -490,6 +497,7 @@ function showView(v) {
   $('v_portal').hidden = v !== 'portal';
   $('v_audit').hidden = v !== 'audit';
   $('v_switchbot').hidden = v !== 'switchbot';
+  $('v_awning').hidden = v !== 'awning';
   $('v_shelly').hidden = v !== 'shelly';
   $('v_lights').hidden = v !== 'lights';
   $('v_notifications').hidden = v !== 'notifications';
@@ -506,6 +514,19 @@ function setDot(v, state) {
   d.className = 'dot' + (state === 'on' ? ' on' : state === 'alarm' ? ' alarm' : '');
 }
 async function homeStatus() {
+  (async () => {
+    try {
+      const u = session().user;
+      let id = localStorage.getItem('vh_freezer:' + u);
+      if (!id) {
+        const ms = (await api('/switchbot/meters')).meters || [];
+        const m = ms.find(x => /congel|freezer/i.test(x.name)) || ms.find(x => x.cloud);
+        if (!m) { $('fzCard').textContent = '—'; return; }
+        id = m.deviceId;
+      }
+      fzCard((await api('/switchbot/meters?id=' + encodeURIComponent(id))).meter);
+    } catch (e) { if (e.message !== 'login') $('fzCard').textContent = '—'; }
+  })();
   (async () => {
     try {
       if (!rooms.length) await discover();
@@ -568,61 +589,60 @@ async function apiRequest(path, opts, s) {
   if (!r.ok || d.error) throw new Error(d.error || r.status);
   return d;
 }
-let bots = [], sbBusy = false, sbLoading = false;
+let bots = [], sbBusy = false, sbLoading = false, sbError = '';
+const isAwning = b => /toldo/i.test(b.name);
+const isSalon = b => b.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('salon');
+function botState(awning, m) { $(awning ? 'awState' : 'sbState').textContent = m; }
 function renderBots() {
-  const bot = bots.find(b => b.deviceId === $('sbBot').value);
-  $('sbBot').disabled = sbBusy || sbLoading || !bots.length;
-  $('sbRefresh').disabled = sbBusy || sbLoading;
-  $('sbPress').disabled = sbBusy || sbLoading || !bot || !bot.cloud;
-  $('sbTxt').textContent = sbBusy ? 'Enviando…' : 'Pulsar';
+  for (const awning of [false, true]) {
+    const list = $(awning ? 'awList' : 'sbList'); list.replaceChildren();
+    for (const b of bots.filter(x => isAwning(x) === awning).sort((x, y) => isSalon(y) - isSalon(x))) {
+      const btn = document.createElement('button'); btn.className = 'orb' + (b.cloud ? '' : ' off');
+      btn.disabled = sbBusy || sbLoading || !b.cloud;
+      const i = document.createElement('span'); i.className = 'oi'; i.textContent = awning ? '⛱️' : '🌬️';
+      const t = document.createElement('span'); t.textContent = b.name + (b.cloud ? '' : ' (sin nube)');
+      btn.append(i, t); btn.onclick = () => pressBot(b, awning); list.appendChild(btn);
+    }
+  }
+  $('sbRefresh').disabled = $('awRefresh').disabled = sbBusy || sbLoading;
 }
-function selectBot() {
-  const bot = bots.find(b => b.deviceId === $('sbBot').value);
-  $('sbState').textContent = !bot ? 'No hay pulsadores Bot en esta cuenta.' : bot.cloud
-    ? 'Listo para enviar una pulsación. Se pedirá confirmación.'
-    : 'Activa el servicio en la nube del Bot y vincúlalo a tu Hub en SwitchBot.';
-  renderBots();
+function readyBots() {
+  for (const awning of [false, true]) {
+    const mine = bots.filter(x => isAwning(x) === awning);
+    botState(awning, sbError ? 'No disponible: ' + sbError
+      : !mine.length ? (awning ? 'No hay ningún Bot con «toldo» en el nombre.' : 'No hay pulsadores de climatización en esta cuenta.')
+      : mine.some(x => !x.cloud) ? 'Los Bots «sin nube» necesitan el servicio en la nube y el Hub en SwitchBot.'
+      : 'Toca un botón para enviar una pulsación. Se pedirá confirmación.');
+  }
 }
 async function loadBots() {
   if (sbBusy || sbLoading) return;
-  const selected = $('sbBot').value;
-  sbLoading = true; renderBots();
-  $('sbState').textContent = 'Buscando pulsadores…';
-  try {
-    bots = (await api('/switchbot')).bots || [];
-    $('sbBot').replaceChildren();
-    for (const b of bots) {
-      const option = document.createElement('option');
-      option.value = b.deviceId; option.textContent = b.name + (b.cloud ? '' : ' (sin nube)');
-      $('sbBot').appendChild(option);
-    }
-    const salon = b => b.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('salon');
-    const available = bots.find(b => b.deviceId === selected) || bots.find(salon) || bots.find(b => b.cloud) || bots[0];
-    if (available) $('sbBot').value = available.deviceId;
-    selectBot();
-  } catch (e) { if (e.message !== 'login') $('sbState').textContent = 'No disponible: ' + e.message; }
+  sbLoading = true; renderBots(); botState(false, 'Buscando pulsadores…'); botState(true, 'Buscando pulsadores…');
+  try { bots = (await api('/switchbot')).bots || []; sbError = ''; }
+  catch (e) { if (e.message === 'login') return; sbError = e.message; }
   finally { sbLoading = false; renderBots(); }
+  readyBots();
 }
-$('sbBot').onchange = selectBot;
-$('sbRefresh').onclick = loadBots;
-$('sbPress').onclick = async () => {
-  const bot = bots.find(b => b.deviceId === $('sbBot').value);
-  if (sbBusy || sbLoading || !bot?.cloud) return;
-  if (!confirm('¿Enviar una pulsación a "' + bot.name + '"? Se usará la duración configurada en SwitchBot.')) return;
-  sbBusy = true; renderBots(); $('sbState').textContent = 'Enviando pulsación…';
+$('sbRefresh').onclick = loadBots; $('awRefresh').onclick = loadBots;
+async function pressBot(bot, awning) {
+  if (sbBusy || sbLoading || !bot.cloud) return;
+  if (!confirm('¿Enviar una pulsación a "' + bot.name + '"?')) return;
+  sbBusy = true; renderBots(); botState(awning, 'Enviando pulsación a ' + bot.name + '…');
   try {
     await api('/switchbot/press', { method: 'POST', body: JSON.stringify({ deviceId: bot.deviceId }) });
-    $('sbState').textContent = 'Orden enviada a SwitchBot. Comprueba que el Bot ha pulsado.';
+    botState(awning, 'Orden enviada a ' + bot.name + '. Comprueba que el Bot ha pulsado.');
   } catch (e) {
-    if (e.message !== 'login') $('sbState').textContent = 'No se pudo confirmar: ' + e.message + '. Comprueba el Bot antes de repetir.';
+    if (e.message !== 'login') botState(awning, 'No se pudo confirmar: ' + e.message + '. Comprueba el Bot antes de repetir.');
   } finally {
     await new Promise(r => setTimeout(r, 2200));
     sbBusy = false; renderBots();
   }
-};
+}
 
 let fzMeters = [], fzLoading = false, fzDisplayed = null;
+function fzCard(meter) { $('fzCard').textContent = meter.temperature.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C'; }
 function renderFreezer(meter) {
+  fzCard(meter);
   fzDisplayed = meter.deviceId;
   $('fzTemp').textContent = meter.temperature.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C';
   $('fzDetails').replaceChildren();
@@ -778,7 +798,7 @@ function renderShelly() {
       const h = document.createElement('div'); h.className = 'sndevh';
       const nm = document.createElement('b'); nm.textContent = d.name;
       const st = document.createElement('span'); st.className = 'note'; st.textContent = d.online ? 'Conectado' : 'Sin conexión · última lectura';
-      const rename = document.createElement('button'); rename.className = 'small'; rename.textContent = '✎'; rename.setAttribute('aria-label', 'Cambiar nombre de ' + d.name);
+      const rename = document.createElement('button'); rename.className = 'edit'; rename.textContent = '✎'; rename.setAttribute('aria-label', 'Cambiar nombre de ' + d.name);
       rename.onclick = () => renameSensor(d, dev);
       h.append(nm, st, rename); dev.appendChild(h);
       const grid = document.createElement('div'); grid.className = 'sngrid';
@@ -970,7 +990,7 @@ function schedRows(box, list, text, onEdit, empty) {
   for (const e of [...list].sort((a, b) => a.time.localeCompare(b.time))) {
     const div = document.createElement('div'); div.className = 'alog row';
     const t = document.createElement('div'); t.textContent = text(e);
-    const edit = document.createElement('button'); edit.className = 'small'; edit.textContent = '✎'; edit.setAttribute('aria-label', 'Editar horario ' + e.time);
+    const edit = document.createElement('button'); edit.className = 'edit'; edit.textContent = '✎'; edit.setAttribute('aria-label', 'Editar horario ' + e.time);
     edit.onclick = () => onEdit(e);
     div.append(t, edit); box.appendChild(div);
   }
@@ -1115,7 +1135,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'heating') { refresh(); loadSched(); }
   if (c.dataset.v === 'audit') loadAudit();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
-  if (c.dataset.v === 'switchbot') loadBots();
+  if (c.dataset.v === 'switchbot' || c.dataset.v === 'awning') loadBots();
   if (c.dataset.v === 'shelly' || c.dataset.v === 'lights') loadShelly();
   if (c.dataset.v === 'notifications') loadPush();
   if (c.dataset.v === 'freezer') loadFreezer(true);
@@ -1125,7 +1145,7 @@ $('logout').onclick = async () => {
   if (pushBusy) return status('Espera a que termine la operación de notificaciones.', true);
   $('logout').disabled = true;
   try { await removePush(); } catch {}
-  localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('sbBot').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
+  localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('fzCard').textContent = '—'; $('sbList').replaceChildren(); $('awList').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
 };
 $('refresh').onclick = () => view === 'freezer' ? loadFreezer(true) : view === 'shelly' || view === 'lights' ? loadShelly(true) : refresh();
 $('home').onclick = () => setEco(0);
