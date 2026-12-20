@@ -1,5 +1,5 @@
 // Valle's House: usuarios, claves de Uponor y apertura del Nuki Opener.
-// Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET. Binding KV obligatorio: AUDIT.
+// Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET, SHELLY_HOST, SHELLY_KEY. Binding KV obligatorio: AUDIT.
 const ORIGIN = 'https://antoniovallegutierrez.github.io';
 const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { ...cors, 'content-type': 'application/json' } });
@@ -216,6 +216,97 @@ async function switchbotBots(env) {
   }));
 }
 
+// Shelly Cloud: device list from /device/all_status (documented under Real Time Events), names and on/off via the v2 API.
+// The cloud allows about one request per second, hence the pauses between calls.
+function shellyBase(env) {
+  if (!env.SHELLY_HOST || !env.SHELLY_KEY) throw new Error('Configura SHELLY_HOST y SHELLY_KEY en Cloudflare');
+  const host = String(env.SHELLY_HOST).trim().replace(/^https:\/\//, '').replace(/\/+$/, '');
+  if (!/^[a-z0-9-]+\.shelly\.cloud$/i.test(host)) throw new Error('SHELLY_HOST debe ser el servidor indicado por Shelly, sin rutas');
+  return 'https://' + host;
+}
+const SHELLY_ERR = { DEVICE_OFFLINE: 'aparato sin conexión', DEVICE_FAILED_COMMAND: 'el aparato no ejecutó la orden', DEVICE_INVALID_CHANNEL: 'canal no válido', DEVICE_NOT_FOUND: 'aparato no encontrado', DEVICE_INVALID_MODE: 'modo del aparato no válido', BAD_REQUEST: 'orden no válida' };
+let shellyNext = 0;
+async function shellyFetch(env, path, { form, body } = {}) {
+  const base = shellyBase(env);
+  const slot = Math.max(Date.now(), shellyNext);
+  shellyNext = slot + 1100;
+  await sleep(Math.max(0, slot - Date.now()));
+  let r, d;
+  try {
+    r = await fetch(form ? base + path : base + path + '?auth_key=' + encodeURIComponent(env.SHELLY_KEY), {
+      method: 'POST',
+      headers: { 'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json' },
+      body: form ? new URLSearchParams({ ...form, auth_key: env.SHELLY_KEY }).toString() : JSON.stringify(body),
+      signal: AbortSignal.timeout(10000)
+    });
+    const t = await r.text();
+    d = t ? JSON.parse(t) : {};
+  } catch { throw new Error('Sin respuesta de Shelly'); }
+  if (r.status === 401 || r.status === 403) throw new Error('Shelly: clave no válida');
+  if (r.status === 429) throw new Error('Shelly: demasiadas peticiones, espera unos segundos');
+  if (!r.ok || d.error || d.isok === false) throw new Error('Shelly: ' + (SHELLY_ERR[d && d.error] || 'error ' + r.status));
+  return d;
+}
+const num = v => typeof v === 'number' && isFinite(v) ? v : null;
+function shellyParse(st) {
+  const info = st._dev_info || {}, gen = String(info.gen || '');
+  const out = { id: String(info.id ?? ''), code: String(info.code || ''), online: !!info.online, switches: [], temps: [], smoke: null, flood: null, battery: null };
+  if (gen === 'G1') {
+    (Array.isArray(st.relays) ? st.relays : []).forEach((x, ch) => out.switches.push({ ch, kind: 'switch', on: !!(x && x.ison) }));
+    (Array.isArray(st.lights) ? st.lights : []).forEach((x, ch) => out.switches.push({ ch, kind: 'light', on: !!(x && x.ison) }));
+    // Relays also report their own internal temperature in tmp; only sensor-only devices measure the room.
+    if (!out.switches.length && st.tmp && st.tmp.is_valid !== false) {
+      const t = num(st.tmp.tC) ?? (st.tmp.units === 'F' ? null : num(st.tmp.value));
+      if (t !== null) out.temps.push({ ch: 0, tC: t, rh: num(st.hum && st.hum.value) });
+    }
+    if (typeof st.smoke === 'boolean') out.smoke = st.smoke;
+    if (typeof st.flood === 'boolean') out.flood = st.flood;
+    out.battery = num(st.bat && st.bat.value);
+  } else if (gen === 'G2' || gen === 'G3' || gen === 'G4' || gen === 'GBLE') {
+    for (const [k, v] of Object.entries(st)) {
+      const [type, n] = k.split(':'), ch = Number(n);
+      if (!v || typeof v !== 'object' || n === undefined || !Number.isInteger(ch)) continue;
+      if (type === 'switch' || type === 'light' || type === 'rgb' || type === 'rgbw') out.switches.push({ ch, kind: type === 'switch' ? 'switch' : 'light', on: !!v.output });
+      else if (type === 'temperature' && num(v.tC) !== null) out.temps.push({ ch, tC: v.tC, rh: num(st['humidity:' + ch] && st['humidity:' + ch].rh) });
+      else if (type === 'smoke' && typeof v.alarm === 'boolean') out.smoke = out.smoke === true || v.alarm;
+      else if (type === 'flood' && typeof v.alarm === 'boolean') out.flood = out.flood === true || v.alarm;
+      else if (type === 'devicepower') out.battery = num(v.battery && v.battery.percent);
+    }
+  }
+  out.switches.sort((a, b) => a.ch - b.ch || a.kind.localeCompare(b.kind));
+  out.temps.sort((a, b) => a.ch - b.ch);
+  return out.id ? out : null;
+}
+async function shellyDevices(env) {
+  const d = await shellyFetch(env, '/device/all_status', { form: { show_info: 'true', no_shared: 'true' } });
+  if (!d || d.isok !== true || !d.data || !d.data.devices_status || typeof d.data.devices_status !== 'object') throw new Error('Shelly: clave o servidor no válidos');
+  const devs = Object.values(d.data.devices_status).map(s => s && typeof s === 'object' ? shellyParse(s) : null).filter(Boolean);
+  const kv = env.AUDIT && typeof env.AUDIT.get === 'function' ? env.AUDIT : null;
+  const cachedNames = kv ? await kv.get('shelly_names') || '{}' : '{}';
+  const names = JSON.parse(cachedNames);
+  const missing = devs.map(x => x.id).filter(id => !(id in names));
+  // At most three batches of ten per visit; any remaining names are fetched on the next one.
+  for (let i = 0; i < missing.length && i < 30; i += 10) {
+    const ids = missing.slice(i, i + 10);
+    try {
+      const got = await shellyFetch(env, '/v2/devices/api/get', { body: { ids, select: ['settings'], pick: { settings: ['name', 'sys'] } } });
+      if (!Array.isArray(got)) break;
+      for (const s of got) {
+        const n = s && s.settings && (s.settings.name || (s.settings.sys && s.settings.sys.device && s.settings.sys.device.name));
+        if (s && ids.includes(String(s.id))) names[String(s.id)] = String(n || '').slice(0, 60);
+      }
+    } catch { break; }
+  }
+  for (const x of devs) x.name = names[x.id] || x.code + ' ' + x.id.slice(-4);
+  if (kv) {
+    if (JSON.stringify(names) !== cachedNames) await kv.put('shelly_names', JSON.stringify(names), { expirationTtl: 86400 });
+    const known = {};
+    for (const x of devs) if (x.switches.length) known[x.id] = { name: x.name, sw: Object.fromEntries(x.switches.map(s => [s.ch, s.kind])) };
+    await kv.put('shelly_known', JSON.stringify(known));
+  }
+  return devs.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}
+
 async function check(req, env) {
   const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
   const i = t.indexOf('.');
@@ -258,6 +349,26 @@ export default {
           return json({ ok: true });
         } catch (e) {
           if (path === '/switchbot/press') await logAct(env, user, 'no se confirmó la pulsación de SwitchBot: ' + e.message);
+          return json({ error: e.message }, 502);
+        }
+      }
+      if (path === '/shelly' || path === '/shelly/switch') {
+        if (req.method !== (path === '/shelly' ? 'GET' : 'POST')) return json({ error: 'método no permitido' }, 405);
+        try {
+          if (path === '/shelly') return json({ devices: await shellyDevices(env) });
+          let body;
+          try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
+          const { id, ch, on } = body || {};
+          if (typeof id !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(id) || !Number.isInteger(ch) || ch < 0 || ch > 15 || typeof on !== 'boolean') return json({ error: 'datos no válidos' }, 400);
+          if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return json({ error: 'falta el KV AUDIT' }, 500);
+          const dev = JSON.parse(await env.AUDIT.get('shelly_known') || '{}')[id];
+          const kind = dev && dev.sw[ch];
+          if (!kind) return json({ error: 'Aparato no encontrado: actualiza la lista' }, 404);
+          await shellyFetch(env, '/v2/devices/api/set/' + kind, { body: { id, channel: ch, on } });
+          await logAct(env, user, (on ? 'encendió ' : 'apagó ') + dev.name + (Object.keys(dev.sw).length > 1 ? ' (' + (ch + 1) + ')' : ''));
+          return json({ ok: true });
+        } catch (e) {
+          if (path === '/shelly/switch') await logAct(env, user, 'error Shelly: ' + e.message);
           return json({ error: e.message }, 502);
         }
       }

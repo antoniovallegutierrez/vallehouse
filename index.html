@@ -125,6 +125,16 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 #cmForm input{padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit}
 #cmForm label{display:flex;flex-direction:column;font-size:12px;color:#9ca3af;gap:2px}
 #cmForm button{padding:12px 18px;background:linear-gradient(135deg,#f97316,#f59e0b);color:#fff;font-weight:700;border-radius:12px}
+.shgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px}
+.shlight{border:1px solid #374151;border-radius:16px;background:rgba(31,41,55,.7);color:#fff;padding:16px;text-align:left;min-height:110px}
+.shlight.on{border-color:#f59e0b;background:rgba(180,83,9,.3)}
+.shlight:disabled{opacity:.5;cursor:default}
+.shlight b{display:block;margin:8px 0;overflow-wrap:anywhere}
+.shlight span{font-size:13px;color:#d1d5db}
+.shgood{border-left:4px solid #34d399}
+.shwarn{border-left:4px solid #fbbf24}
+.shalarm{border-left:4px solid #f87171;background:rgba(127,29,29,.6)}
+#shState{margin-bottom:16px}
 </style></head>
 <body>
 <h1><img src="icon.png" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
@@ -141,6 +151,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
     <button class="card" data-v="heating"><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
     <button class="card" data-v="portal"><div class="ic">🔔</div><div class="t">Timbre</div><div class="d">Portal y modo continuo</div></button>
     <button class="card" data-v="switchbot"><div class="ic">❄️</div><div class="t">Aire acondicionado</div><div class="d">Pulsar el botón del aire</div></button>
+    <button class="card" data-v="shelly"><div class="ic">💡</div><div class="t">Shelly</div><div class="d">Luces y sensores</div></button>
     <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
   </div>
@@ -211,6 +222,18 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <button class="small" id="sbRefresh">Actualizar dispositivos</button>
   <div class="bigbtns"><button id="sbPress" class="orb" disabled><span class="oi">❄️</span><span id="sbTxt">Pulsar</span></button></div>
   <div class="alog" id="sbState" role="status" aria-live="polite">Selecciona un pulsador.</div>
+  </section>
+  <section id="v_shelly" hidden>
+  <h2>Shelly · Luces y sensores</h2>
+  <div class="alog" id="shState" role="status" aria-live="polite">Buscando aparatos…</div>
+  <div id="shAlarm" class="alog" role="status" aria-live="polite" hidden></div>
+  <h2 id="shLightsTitle" hidden>Luces e interruptores</h2>
+  <div id="shLights" class="shgrid"></div>
+  <h2 id="shSensorsTitle" hidden>Sensores</h2>
+  <div id="shSensors"></div>
+  <h2 id="shOtherTitle" hidden>Otros aparatos</h2>
+  <div id="shOther"></div>
+  <div class="alog note">Estado de Shelly Cloud, actualizado cada minuto mientras estás aquí. Los sensores a pilas pueden mostrar su última lectura o estar dormidos. No sustituye las alarmas del aparato ni de Shelly.</div>
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
@@ -400,8 +423,9 @@ function showView(v) {
   $('v_portal').hidden = v !== 'portal';
   $('v_audit').hidden = v !== 'audit';
   $('v_switchbot').hidden = v !== 'switchbot';
+  $('v_shelly').hidden = v !== 'shelly';
   $('back').hidden = v === 'home';
-  $('refresh').hidden = v !== 'heating';
+  $('refresh').hidden = v !== 'heating' && v !== 'shelly';
 }
 
 function showLogin() { $('login').hidden = false; $('main').hidden = true; $('back').hidden = true; $('refresh').hidden = true; }
@@ -474,6 +498,71 @@ $('sbPress').onclick = async () => {
     sbBusy = false; renderBots();
   }
 };
+
+let shDevices = [], shLoading = false, shBusy = false, shStale = true;
+function shSensor(d) { return d.temps.length || d.smoke !== null || d.flood !== null || d.battery !== null; }
+function renderShelly() {
+  const lights = $('shLights'), sensors = $('shSensors'), other = $('shOther');
+  lights.replaceChildren(); sensors.replaceChildren(); other.replaceChildren();
+  $('refresh').disabled = view === 'shelly' && (shLoading || shBusy);
+  const alarm = shDevices.filter(d => d.smoke === true || d.flood === true);
+  const checks = shDevices.filter(d => d.smoke !== null || d.flood !== null);
+  const uncertain = shStale || checks.some(d => !d.online);
+  $('shAlarm').hidden = !shDevices.length;
+  $('shAlarm').className = 'alog ' + (alarm.length ? 'shalarm' : uncertain || !checks.length ? 'shwarn' : 'shgood');
+  $('shAlarm').textContent = alarm.length ? 'Alarma registrada: ' + alarm.map(d => d.name + (d.smoke ? ' · humo' : '') + (d.flood ? ' · agua' : '')).join(', ')
+    : uncertain ? 'Sin alarmas en la última lectura. Hay datos sin actualizar o sensores sin conexión.'
+    : checks.length ? 'Sin alarmas de humo ni agua en los sensores consultados.' : 'No hay datos de sensores de humo o agua.';
+  for (const d of shDevices) {
+    for (const s of d.switches) {
+      const b = document.createElement('button'); b.className = 'shlight' + (s.on ? ' on' : '');
+      b.disabled = !d.online || shLoading || shBusy || shStale;
+      b.setAttribute('aria-pressed', String(s.on));
+      const title = document.createElement('b'); title.textContent = d.name + (d.switches.length > 1 ? ' · ' + (s.ch + 1) : '');
+      const state = document.createElement('span'); state.textContent = !d.online ? 'Sin conexión · último estado: ' + (s.on ? 'encendido' : 'apagado') : s.on ? 'Encendido · toca para apagar' : 'Apagado · toca para encender';
+      b.append('💡', title, state); b.onclick = () => switchShelly(d, s); lights.appendChild(b);
+    }
+    if (shSensor(d) || !d.switches.length) {
+      const box = document.createElement('div'); box.className = 'alog' + (d.smoke || d.flood ? ' shalarm' : '');
+      const title = document.createElement('b'); title.textContent = d.name;
+      const values = [];
+      for (const t of d.temps) values.push(t.tC.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C' + (t.rh !== null ? ' · ' + t.rh + ' % humedad' : ''));
+      if (d.smoke !== null) values.push(d.smoke ? 'Humo: ALARMA' : 'Humo: sin alarma');
+      if (d.flood !== null) values.push(d.flood ? 'Agua: ALARMA' : 'Agua: seco');
+      if (d.battery !== null) values.push('Pila: ' + d.battery + ' %');
+      const data = document.createElement('div'); data.textContent = values.join(' · ') || 'Sin datos compatibles · ' + d.code;
+      const connection = document.createElement('div'); connection.className = 'note'; connection.textContent = d.online ? 'Conectado a Shelly Cloud' : 'Sin conexión · última lectura';
+      box.append(title, data, connection); (shSensor(d) ? sensors : other).appendChild(box);
+    }
+  }
+  $('shLightsTitle').hidden = !lights.childElementCount;
+  $('shSensorsTitle').hidden = !sensors.childElementCount;
+  $('shOtherTitle').hidden = !other.childElementCount;
+}
+async function loadShelly() {
+  if (shLoading || shBusy || !session()) return;
+  shLoading = true; renderShelly(); $('shState').textContent = 'Consultando Shelly…';
+  try {
+    shDevices = (await api('/shelly')).devices || []; shStale = false;
+    $('shState').textContent = shDevices.length ? 'Actualizado ' + new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'No hay aparatos en esta cuenta. Activa Shelly Cloud en tus aparatos.';
+  } catch (e) {
+    shStale = true;
+    if (e.message !== 'login') $('shState').textContent = 'No disponible: ' + e.message + (shDevices.length ? '. Se muestran datos anteriores.' : '');
+  } finally { shLoading = false; renderShelly(); }
+}
+async function switchShelly(d, s) {
+  if (shLoading || shBusy || shStale || !d.online) return;
+  shBusy = true; renderShelly(); $('shState').textContent = 'Enviando orden…';
+  try {
+    await api('/shelly/switch', { method: 'POST', body: JSON.stringify({ id: d.id, ch: s.ch, on: !s.on }) });
+    $('shState').textContent = 'Orden enviada. Actualizando el estado…';
+  } catch (e) {
+    if (e.message !== 'login') $('shState').textContent = 'No se pudo confirmar: ' + e.message + '. Actualiza antes de repetir.';
+    shStale = true; shBusy = false; renderShelly(); return;
+  }
+  shBusy = false;
+  await loadShelly();
+}
 
 let cm = null, cms = [];
 function renderCm() {
@@ -710,17 +799,20 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'audit') loadAudit();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'switchbot') loadBots();
+  if (c.dataset.v === 'shelly') loadShelly();
 };
 $('back').onclick = () => { showView('home'); status(''); };
 $('logout').onclick = () => { localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };
-$('refresh').onclick = refresh;
+$('refresh').onclick = () => view === 'shelly' ? loadShelly() : refresh();
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (sock) sock.close(); sock = null; }
   else if (creds() && view === 'heating') refresh();
+  else if (session() && view === 'shelly') loadShelly();
 });
 setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
+setInterval(() => { if (view === 'shelly' && !document.hidden && session()) loadShelly(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 </script>
 </body>
