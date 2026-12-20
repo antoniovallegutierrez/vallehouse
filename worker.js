@@ -407,7 +407,7 @@ async function sendPush(env, record, payload) {
   const input = header + '.' + claims;
   const sig = pushEncode(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, pushText(input)));
   const r = await fetch(record.subscription.endpoint, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000),
     headers: { Authorization: 'vapid t=' + input + '.' + sig + ', k=' + record.publicKey, TTL: '300', Urgency: 'normal', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' },
     body: await pushEncrypt(record.subscription, payload)
   });
