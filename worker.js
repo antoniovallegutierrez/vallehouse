@@ -1,8 +1,8 @@
-// Valle's House · revisión: nombres-shelly-19-grados-2.
-// Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET, SHELLY_HOST, SHELLY_KEY. Binding KV obligatorio: AUDIT.
+// Valle's House · revisión: miele-salas-fluidez-1.
+// Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET, SHELLY_HOST, SHELLY_KEY, MIELE_CLIENT_ID, MIELE_CLIENT_SECRET. Binding KV obligatorio: AUDIT.
 const ORIGIN = 'https://antoniovallegutierrez.github.io';
 const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
-const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { ...cors, 'content-type': 'application/json' } });
+const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 // The same public module serves as the browser service worker; server handlers are never called there.
 if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWorkerGlobalScope && self.registration && self.clients) {
@@ -341,20 +341,37 @@ function shellyParse(st) {
   out.temps.sort((a, b) => a.ch - b.ch);
   return out.id ? out : null;
 }
-// Names typed in the Shelly app live in the cloud account, not always in the device settings.
-async function shellyCloudNames(env, kv) {
-  const cached = kv ? await kv.get('shelly_cloud_names') : null;
+// Names and room assignments in the Shelly app live in the cloud account, not device settings.
+async function shellyCloudInfo(env, kv) {
+  const cached = kv ? await kv.get('shelly_cloud_info') : null;
   if (cached) return JSON.parse(cached);
-  const out = {};
+  const out = { names: {}, rooms: {} };
+  let complete = false;
   try {
     const d = await shellyFetch(env, '/interface/device/list', { form: {} });
     const list = d && d.data && (d.data.devices || d.data);
+    if (!list || typeof list !== 'object') throw new Error('Lista de Shelly no válida');
+    const assigned = new Map();
     for (const v of Array.isArray(list) ? list : Object.values(list && typeof list === 'object' ? list : {})) {
-      if (v && typeof v === 'object' && v.id != null && typeof v.name === 'string' && v.name.trim()) out[String(v.id).toLowerCase()] = v.name.trim().slice(0, 60);
+      if (!v || typeof v !== 'object' || v.id == null) continue;
+      const id = String(v.id).toLowerCase();
+      if (typeof v.name === 'string' && v.name.trim()) out.names[id] = v.name.trim().slice(0, 60);
+      if (v.room_id != null && String(v.room_id).trim() && Number(v.room_id) >= 0) assigned.set(id, String(v.room_id).trim());
     }
+    if (assigned.size) {
+      const r = await shellyFetch(env, '/interface/room/list', { form: {} });
+      const rooms = r && r.data && (r.data.rooms || r.data);
+      if (!rooms || typeof rooms !== 'object') throw new Error('Salas de Shelly no válidas');
+      const names = new Map();
+      for (const [key, room] of Object.entries(rooms)) {
+        if (room && typeof room.name === 'string' && room.name.trim()) names.set(String(room.id ?? key), room.name.trim().slice(0, 80));
+      }
+      for (const [id, roomId] of assigned) if (names.has(roomId)) out.rooms[id] = { id: roomId, name: names.get(roomId) };
+    }
+    complete = true;
   } catch {}
-  // Short cache so a rename in the Shelly app shows up within ten minutes without slowing every visit.
-  if (kv) await kv.put('shelly_cloud_names', JSON.stringify(out), { expirationTtl: 600 });
+  // Retry partial metadata sooner, without repeating cloud requests on every navigation.
+  if (kv) await kv.put('shelly_cloud_info', JSON.stringify(out), { expirationTtl: complete ? 600 : 60 });
   return out;
 }
 async function shellyDevices(env) {
@@ -364,8 +381,8 @@ async function shellyDevices(env) {
   const kv = env.AUDIT && typeof env.AUDIT.get === 'function' ? env.AUDIT : null;
   const cachedNames = kv ? await kv.get('shelly_names') || '{}' : '{}';
   const names = JSON.parse(cachedNames);
-  const cloud = await shellyCloudNames(env, kv);
-  const missing = devs.map(x => x.id).filter(id => !(id in names) && !cloud[id.toLowerCase()]);
+  const cloud = await shellyCloudInfo(env, kv);
+  const missing = devs.map(x => x.id).filter(id => !(id in names) && !cloud.names[id.toLowerCase()]);
   // At most three batches of ten per visit; any remaining names are fetched on the next one.
   for (let i = 0; i < missing.length && i < 30; i += 10) {
     const ids = missing.slice(i, i + 10);
@@ -379,7 +396,10 @@ async function shellyDevices(env) {
     } catch { break; }
   }
   const aliases = kv ? JSON.parse(await kv.get('shelly_alias') || '{}') : {};
-  for (const x of devs) x.name = aliases[x.id] || cloud[x.id.toLowerCase()] || names[x.id] || x.code + ' ' + x.id.slice(-4);
+  for (const x of devs) {
+    x.name = aliases[x.id] || cloud.names[x.id.toLowerCase()] || names[x.id] || x.code + ' ' + x.id.slice(-4);
+    x.room = cloud.rooms[x.id.toLowerCase()] || null;
+  }
   if (kv) {
     if (JSON.stringify(names) !== cachedNames) await kv.put('shelly_names', JSON.stringify(names), { expirationTtl: 86400 });
     const known = {};
@@ -387,6 +407,108 @@ async function shellyDevices(env) {
     await kv.put('shelly_known', JSON.stringify(known));
   }
   return devs.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}
+
+const MIELE_AUTH = 'https://auth.domestic.miele-iot.com/partner/realms/mcs/protocol/openid-connect/';
+const MIELE_CALLBACK = 'https://vallehouse.antonio-valle-gutierrez.workers.dev/miele/callback';
+const MIELE_APP = ORIGIN + '/vallehouse/?v=miele';
+const MIELE_ACTIONS = [
+  { key: 'start', field: 'processAction', value: 1, label: 'Iniciar programa' },
+  { key: 'stop', field: 'processAction', value: 2, label: 'Detener programa' },
+  { key: 'pause', field: 'processAction', value: 3, label: 'Pausar programa' },
+  { key: 'powerOn', field: 'powerOn', value: true, label: 'Encender' },
+  { key: 'powerOff', field: 'powerOff', value: true, label: 'Apagar' },
+  { key: 'lightOn', field: 'light', value: 1, label: 'Encender luz' },
+  { key: 'lightOff', field: 'light', value: 2, label: 'Apagar luz' }
+];
+function mieleKV(env) {
+  if (!env.AUDIT || typeof env.AUDIT.get !== 'function' || typeof env.AUDIT.delete !== 'function') throw new Error('Configura el KV AUDIT para conectar Miele');
+  return env.AUDIT;
+}
+function mieleConfig(env) {
+  if (!env.MIELE_CLIENT_ID || !env.MIELE_CLIENT_SECRET) throw new Error('Configura MIELE_CLIENT_ID y MIELE_CLIENT_SECRET como secretos de Cloudflare');
+}
+async function mieleTokenExchange(env, params, previous = {}) {
+  mieleConfig(env);
+  const r = await fetch(MIELE_AUTH + 'token', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.MIELE_CLIENT_ID, client_secret: env.MIELE_CLIENT_SECRET, ...params }).toString()
+  });
+  if (!r.ok) throw new Error('No se pudo autorizar Miele. Vuelve a conectar la cuenta.');
+  const d = await r.json();
+  if (typeof d.access_token !== 'string' || !d.access_token || !Number.isFinite(d.expires_in) || d.expires_in <= 0) throw new Error('Respuesta de autorización de Miele no válida');
+  const token = { access_token: d.access_token, refresh_token: d.refresh_token || previous.refresh_token, expires_at: Date.now() + d.expires_in * 1000 };
+  await mieleKV(env).put('miele_token', JSON.stringify(token));
+  return token;
+}
+let mieleRefreshing = null;
+async function mieleToken(env) {
+  const saved = await mieleKV(env).get('miele_token');
+  if (!saved) throw new Error('Conecta primero la cuenta de Miele con el usuario antonio');
+  const token = JSON.parse(saved);
+  if (token.expires_at > Date.now() + 60000) return token.access_token;
+  if (!token.refresh_token) throw new Error('Vuelve a conectar la cuenta de Miele');
+  if (!mieleRefreshing) mieleRefreshing = mieleTokenExchange(env, { grant_type: 'refresh_token', refresh_token: token.refresh_token }, token).finally(() => { mieleRefreshing = null; });
+  return (await mieleRefreshing).access_token;
+}
+async function mieleRequest(env, path, body) {
+  const token = await mieleToken(env);
+  const r = await fetch('https://api.mcs3.miele.com/v1' + path, {
+    method: body ? 'PUT' : 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { authorization: 'Bearer ' + token, accept: 'application/json', 'content-type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  if (r.status === 401 || r.status === 403) throw new Error('Miele no permite el acceso. Vuelve a conectar y autoriza los aparatos.');
+  if (r.status === 429) throw new Error('Miele limita las consultas. Espera antes de actualizar.');
+  if (!r.ok) throw new Error('Miele no confirmó la petición (' + r.status + '). Comprueba el aparato antes de repetir una orden.');
+  if (r.status === 204) return null;
+  const text = await r.text();
+  return text ? JSON.parse(text) : null;
+}
+function mieleAllowed(available) {
+  return MIELE_ACTIONS.filter(a => a.value === true ? available?.[a.field] === true : Array.isArray(available?.[a.field]) && available[a.field].includes(a.value));
+}
+function mieleDevice(id, d) {
+  const ident = d.ident || {}, state = d.state || {};
+  const text = v => typeof v === 'string' ? v.slice(0, 100) : '';
+  const time = state.remainingTime;
+  const remaining = Array.isArray(time) && time.length === 2 && time.every(Number.isInteger) && time[0] >= 0 && time[1] >= 0 && time[1] < 60 ? time[0] * 60 + time[1] : null;
+  return {
+    id, name: text(ident.deviceName) || text(ident.type?.value_localized) || 'Aparato Miele',
+    type: text(ident.type?.value_localized), model: text(ident.deviceIdentLabel?.techType),
+    status: text(state.status?.value_localized) || 'Sin estado disponible',
+    program: text(state.ProgramID?.value_localized), phase: text(state.programPhase?.value_localized),
+    remaining: remaining > 0 ? remaining : null, failure: state.signalFailure === true, info: state.signalInfo === true,
+    temperatures: (Array.isArray(state.temperature) ? state.temperature : []).filter(t => t && t.value_raw !== -32768 && num(t.value_localized) !== null).map(t => ({ value: t.value_localized, unit: text(t.unit) }))
+  };
+}
+async function mieleOAuth(req, env) {
+  const url = new URL(req.url), state = url.searchParams.get('state') || '';
+  const clearCookie = 'vh_miele_oauth=; Path=/miele/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0';
+  const fail = () => new Response('No se pudo conectar Miele. Vuelve a la app e inicia de nuevo la conexión.', {
+    status: 400, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': clearCookie }
+  });
+  if (req.method !== 'GET' || !/^[a-f0-9-]{72}$/.test(state)) return fail();
+  const kv = mieleKV(env), saved = await kv.get('miele_oauth:' + state);
+  if (!saved) return fail();
+  const record = JSON.parse(saved);
+  if (record.user !== 'antonio' || !users(env).antonio || record.signature !== await sign(env, 'antonio') || Date.now() - record.created > 600000) return fail();
+  if (url.pathname === '/miele/authorize') {
+    const target = new URL(MIELE_AUTH + 'auth');
+    const challenge = pushEncode(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(record.verifier)));
+    target.search = new URLSearchParams({ client_id: env.MIELE_CLIENT_ID, response_type: 'code', redirect_uri: MIELE_CALLBACK, state, scope: 'openid mcs_thirdparty_read mcs_thirdparty_write', code_challenge: challenge, code_challenge_method: 'S256' });
+    return new Response(null, { status: 303, headers: { location: target.href, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': 'vh_miele_oauth=' + state + '; Path=/miele/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=600' } });
+  }
+  const cookie = (req.headers.get('cookie') || '').split(';').map(x => x.trim()).find(x => x.startsWith('vh_miele_oauth='));
+  if (cookie !== 'vh_miele_oauth=' + state) return fail();
+  await kv.delete('miele_oauth:' + state);
+  if (url.searchParams.has('error') || !url.searchParams.get('code')) return fail();
+  try {
+    await mieleTokenExchange(env, { grant_type: 'authorization_code', code: url.searchParams.get('code'), redirect_uri: MIELE_CALLBACK, code_verifier: record.verifier });
+    await logAct(env, 'antonio', 'conectó la cuenta de Miele');
+    return new Response(null, { status: 303, headers: { location: MIELE_APP, 'set-cookie': clearCookie, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  } catch { return fail(); }
 }
 
 const pushEncode = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -497,6 +619,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     const path = new URL(req.url).pathname;
     try {
+      if (path === '/miele/authorize' || path === '/miele/callback') return await mieleOAuth(req, env);
       if (path === '/login') {
         const { user, pass } = await req.json();
         const u = String(user || '').trim().toLowerCase();
@@ -506,6 +629,48 @@ export default {
       }
       const user = await check(req, env);
       if (!user) return json({ error: 'login' }, 401);
+      if (path === '/miele/connect') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        if (user !== 'antonio') return json({ error: 'solo el administrador puede conectar Miele' }, 403);
+        mieleConfig(env);
+        const state = crypto.randomUUID() + crypto.randomUUID(), verifier = pushEncode(crypto.getRandomValues(new Uint8Array(32)));
+        await mieleKV(env).put('miele_oauth:' + state, JSON.stringify({ user, signature: await sign(env, user), verifier, created: Date.now() }), { expirationTtl: 600 });
+        return json({ url: new URL('/miele/authorize?state=' + state, MIELE_CALLBACK).href });
+      }
+      if (path === '/miele') {
+        if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
+        const configured = !!(env.MIELE_CLIENT_ID && env.MIELE_CLIENT_SECRET);
+        if (!configured || !await mieleKV(env).get('miele_token')) return json({ configured, connected: false, devices: [] });
+        try {
+          const devices = await mieleRequest(env, '/devices?language=es');
+          if (!devices || typeof devices !== 'object' || Array.isArray(devices)) throw new Error('Lista de Miele no válida');
+          return json({ configured, connected: true, checkedAt: new Date().toISOString(), devices: Object.entries(devices).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => mieleDevice(id, d)) });
+        } catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/miele/actions' || path === '/miele/action') {
+        if (req.method !== (path === '/miele/actions' ? 'GET' : 'POST')) return json({ error: 'método no permitido' }, 405);
+        let body = null;
+        if (path === '/miele/action') {
+          try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
+          if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'datos no válidos' }, 400);
+        }
+        const id = body?.id ?? new URL(req.url).searchParams.get('id');
+        if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return json({ error: 'Aparato Miele no válido' }, 400);
+        const action = body && MIELE_ACTIONS.find(a => a.key === body.action);
+        if (body && (!action || body.confirmed !== true)) return json({ error: 'Confirma una acción Miele válida' }, 400);
+        try {
+          const devicePath = '/devices/' + encodeURIComponent(id) + '/actions';
+          const allowed = mieleAllowed(await mieleRequest(env, devicePath));
+          if (!body) return json({ actions: allowed.map(({ key, label }) => ({ key, label })) });
+          if (!allowed.includes(action)) return json({ error: 'Esta acción ya no está disponible. Actualiza el aparato.' }, 409);
+          await mieleRequest(env, devicePath, { [action.field]: action.value });
+          await logAct(env, user, 'Miele: ' + action.label);
+          return json({ ok: true });
+        } catch (e) {
+          if (body) await logAct(env, user, 'no se confirmó una orden de Miele');
+          return json({ error: e.message }, 502);
+        }
+      }
       if (path === '/push/key') {
         if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
         return json({ publicKey: await pushKey(env) });

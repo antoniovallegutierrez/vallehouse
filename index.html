@@ -12,7 +12,6 @@
 <link rel="icon" href="icon.png?v=2">
 <link rel="manifest" href="manifest.json">
 <title>Valle's House</title>
-<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
@@ -140,6 +139,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .shalarm{border-left:4px solid #f87171;background:rgba(127,29,29,.6)}
 #shState,#snState{margin-bottom:16px}
 .sndev{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:12px 14px;margin-bottom:12px}
+.snroom h3{margin:24px 0 12px;color:#93c5fd;overflow-wrap:anywhere}
 .sndev.off .sngrid{opacity:.45}
 .sndevh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
 .sndevh b{overflow-wrap:anywhere}
@@ -178,6 +178,7 @@ input,select{max-width:100%}
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic">💡</div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic">🌡️</div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
     <button class="card" data-v="awning"><div class="ic">⛱️</div><div class="t">Toldo</div><div class="d">Pulsar el botón del toldo</div></button>
+    <button class="card" data-v="miele"><div class="ic">🧺</div><div class="t">Miele</div><div class="d">Aparatos y programas</div></button>
     <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic">📣</div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
     <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic">⚙️</div><div class="t">Admin</div><div class="d">Administración</div></button>
   </div>
@@ -284,7 +285,15 @@ input,select{max-width:100%}
   <div id="shSensors"></div>
   <h2 id="shOtherTitle" hidden>Otros aparatos</h2>
   <div id="shOther"></div>
-  <div class="alog note">El lápiz permite poner un nombre propio, compartido en esta app, sin cambiarlo en Shelly. Estado de Shelly Cloud, actualizado cada minuto mientras estás aquí. Los sensores a pilas pueden mostrar su última lectura o estar dormidos. No sustituye las alarmas del aparato ni de Shelly.</div>
+  <div class="alog note">Sensores agrupados por las salas de Shelly Cloud. Los cambios de sala pueden tardar hasta 10 minutos en aparecer. El lápiz permite poner un nombre propio, compartido en esta app, sin cambiarlo en Shelly. Estado de Shelly Cloud, actualizado cada minuto mientras estás aquí. Los sensores a pilas pueden mostrar su última lectura o estar dormidos. No sustituye las alarmas del aparato ni de Shelly.</div>
+  </section>
+  <section id="v_miele" hidden>
+  <h2>Miele</h2>
+  <div class="alog" id="mlState" role="status" aria-live="polite">Consultando…</div>
+  <button class="small" id="mlConnect" hidden>Conectar o reconectar Miele</button>
+  <div class="alog note" id="mlConnectNote" hidden>Conecta tu cuenta en la página oficial de Miele. Los aparatos autorizados y sus controles estarán disponibles para los usuarios de esta app.</div>
+  <div id="mlDevices"></div>
+  <div class="alog note">Estado consultado al abrir, al volver a la app, al recuperar Internet y cada minuto mientras estás aquí. No es una medición en directo. «Ver controles» consulta las acciones disponibles en ese momento. Cada orden pide confirmación; algunas requieren activar MobileStart o MobileControl en el aparato. No todas las funciones de la app de Miele están disponibles en su API. Comprueba el aparato antes de iniciarlo a distancia.</div>
   </section>
   <section id="v_notifications" hidden>
   <h2>Notificaciones en este móvil</h2>
@@ -303,6 +312,8 @@ const PV = 85, ECO = 23, STEP = 0.5;
 const $ = id => document.getElementById(id);
 let sock = null, nextId = 1, pending = {}, rooms = [], timers = {}, eco = 0, connecting = null, view = 'home';
 let modeBusy = false, refreshing = false;
+let socketLoading = null;
+const spWrites = new Map();
 
 function status(msg, err) { $('status').textContent = msg || ''; $('status').className = err ? 'err' : ''; }
 function creds() { try { return JSON.parse(localStorage.getItem('uhome') || 'null'); } catch { return null; } }
@@ -314,11 +325,29 @@ async function hmacHex(key, msg) {
   return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+function loadSocketClient() {
+  if (typeof io === 'function') return Promise.resolve();
+  if (socketLoading) return socketLoading;
+  socketLoading = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    const finish = error => {
+      clearTimeout(timer); script.onload = script.onerror = null;
+      if (error) { script.remove(); reject(error); } else resolve();
+    };
+    const timer = setTimeout(() => finish(new Error('timeout')), 15000);
+    script.src = 'https://cdn.socket.io/4.8.1/socket.io.min.js';
+    script.onload = () => finish(typeof io === 'function' ? null : new Error('Sin cliente de calefacción'));
+    script.onerror = () => finish(new Error('Sin cliente de calefacción'));
+    document.head.appendChild(script);
+  }).catch(e => { socketLoading = null; throw e; });
+  return socketLoading;
+}
 function connect() {
   if (sock && sock.connected) return Promise.resolve();
   if (connecting) return connecting;
   const c = creds();
   connecting = (async () => {
+    await loadSocketClient();
     const date = new Date().toISOString();
     const hmac = await hmacHex(c.pw, `${SERVER};${c.id};${date}`);
     if (sock) sock.close();
@@ -440,11 +469,26 @@ function setSp(r, v) {
   if (navigator.vibrate) navigator.vibrate(4);
   r.sp = v;
   clearTimeout(timers[r.base]);
-  timers[r.base] = setTimeout(async () => {
-    try { await write({ [r.base + 11]: r.sp }); status('Guardado: ' + r.name + ' ' + r.sp.toFixed(1) + '°'); logAct('cambió ' + r.name + ' a ' + r.sp.toFixed(1) + '°'); }
+  const timer = setTimeout(async () => {
+    const previous = spWrites.get(r.base);
+    // Keep writes for one room in order, and skip targets superseded while waiting.
+    const save = (async () => {
+      if (previous) await previous.catch(() => {});
+      if (timers[r.base] !== timer) return;
+      const target = r.sp;
+      await write({ [r.base + 11]: target });
+      status('Guardado: ' + r.name + ' ' + target.toFixed(1) + '°');
+      logAct('cambió ' + r.name + ' a ' + target.toFixed(1) + '°');
+    })();
+    spWrites.set(r.base, save);
+    try { await save; }
     catch { status('No se pudo guardar el cambio', true); }
-    delete timers[r.base]; render();
+    finally {
+      if (spWrites.get(r.base) === save) spWrites.delete(r.base);
+      if (timers[r.base] === timer) { delete timers[r.base]; render(); }
+    }
   }, 900);
+  timers[r.base] = timer;
   drawDial();
 }
 function change(r, delta) { setSp(r, r.sp + delta); }
@@ -509,9 +553,10 @@ function showView(v) {
   $('v_lights').hidden = v !== 'lights';
   $('v_notifications').hidden = v !== 'notifications';
   $('v_freezer').hidden = v !== 'freezer';
+  $('v_miele').hidden = v !== 'miele';
   $('back').hidden = v === 'home';
-  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer'].includes(v);
-  $('refresh').disabled = v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
+  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele'].includes(v);
+  $('refresh').disabled = v === 'miele' ? mieleLoading || mieleBusy : v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
 }
 
 function setDot(v, state) {
@@ -520,47 +565,54 @@ function setDot(v, state) {
   d.hidden = state === null;
   d.className = 'dot' + (state === 'on' ? ' on' : state === 'alarm' ? ' alarm' : '');
 }
+let homeGeneration = 0;
 async function homeStatus() {
+  const s = session(); if (!s) return;
+  const generation = ++homeGeneration;
+  const current = () => generation === homeGeneration && session()?.token === s.token;
+  const dot = (v, state) => { if (current()) setDot(v, state); };
   (async () => {
     try {
-      const u = session().user;
-      let id = localStorage.getItem('vh_freezer:' + u);
+      const saved = localStorage.getItem('vh_freezer:' + s.user);
+      let id = saved;
       if (!id) {
         const ms = (await api('/switchbot/meters')).meters || [];
         const m = ms.find(x => /congel|freezer/i.test(x.name)) || ms.find(x => x.cloud);
-        if (!m) { $('fzCard').textContent = '—'; return; }
+        if (!m) { if (current()) $('fzCard').textContent = '—'; return; }
         id = m.deviceId;
       }
-      fzCard((await api('/switchbot/meters?id=' + encodeURIComponent(id))).meter);
-    } catch (e) { if (e.message !== 'login') $('fzCard').textContent = '—'; }
+      const meter = (await api('/switchbot/meters?id=' + encodeURIComponent(id))).meter;
+      if (current() && localStorage.getItem('vh_freezer:' + s.user) === saved) fzCard(meter);
+    } catch (e) { if (e.message !== 'login' && current()) $('fzCard').textContent = '—'; }
   })();
   (async () => {
     try {
       if (!rooms.length) await discover();
-      const ids = []; for (const r of rooms) ids.push(r.base + 15);
+      const ids = rooms.map(r => r.base + 15);
       const v = await read(ids);
-      setDot('heating', rooms.some(r => +v[r.base + 15] > 0) ? 'on' : 'off');
-    } catch { setDot('heating', null); }
+      dot('heating', ids.some(id => +v[id] > 0) ? 'on' : 'off');
+    } catch { dot('heating', null); }
   })();
   (async () => {
-    try { setDot('portal', (await api('/cmode')).active ? 'on' : 'off'); }
-    catch (e) { if (e.message !== 'login') setDot('portal', null); }
+    try { dot('portal', (await api('/cmode')).active ? 'on' : 'off'); }
+    catch (e) { if (e.message !== 'login') dot('portal', null); }
   })();
   (async () => {
     try {
       const ds = await shellySnapshot();
+      if (!current()) return;
       renderShelly();
-      setDot('lights', ds.some(d => d.switches.some(s => s.on)) ? 'on' : 'off');
-      setDot('shelly', ds.some(d => d.smoke === true || d.flood === true) ? 'alarm' : ds.some(shSensor) ? 'on' : 'off');
-    } catch (e) { if (e.message !== 'login') { setDot('lights', null); setDot('shelly', null); } }
+      dot('lights', ds.some(d => d.switches.some(s => s.on)) ? 'on' : 'off');
+      dot('shelly', ds.some(d => d.smoke === true || d.flood === true) ? 'alarm' : ds.some(shSensor) ? 'on' : 'off');
+    } catch (e) { if (e.message !== 'login') { dot('lights', null); dot('shelly', null); } }
   })();
   (async () => {
     try {
-      if (!pushSupported()) return setDot('notifications', null);
+      if (!pushSupported()) return dot('notifications', null);
       const sub = await (await pushRegistration()).pushManager.getSubscription();
-      if (!sub || Notification.permission !== 'granted') return setDot('notifications', 'off');
-      setDot('notifications', (await api('/push/status', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) })).active ? 'on' : 'off');
-    } catch (e) { if (e.message !== 'login') setDot('notifications', null); }
+      if (!sub || Notification.permission !== 'granted') return dot('notifications', 'off');
+      dot('notifications', (await api('/push/status', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) })).active ? 'on' : 'off');
+    } catch (e) { if (e.message !== 'login') dot('notifications', null); }
   })();
 }
 function showLogin() { $('login').hidden = false; $('main').hidden = true; $('back').hidden = true; $('refresh').hidden = true; }
@@ -573,9 +625,21 @@ function showMain() {
 
 function logAct(a) {
   const s = session(); if (!s) return;
-  fetch(API + '/log', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ action: a }) }).catch(() => {});
+  apiFetch('/log', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ action: a }) }).catch(() => {});
 }
 
+async function apiFetch(path, opts = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const r = await fetch(API + path, { ...opts, signal: controller.signal });
+    const d = await r.json();
+    return { r, d };
+  } catch (e) {
+    if (controller.signal.aborted) throw new Error('La conexión tarda demasiado. Comprueba el estado antes de repetir una orden.');
+    throw e;
+  } finally { clearTimeout(timer); }
+}
 const apiReads = new Map();
 async function api(path, opts = {}) {
   const s = session();
@@ -590,9 +654,9 @@ async function api(path, opts = {}) {
   return request;
 }
 async function apiRequest(path, opts, s) {
-  const r = await fetch(API + path, { ...opts, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token } });
+  const { r, d } = await apiFetch(path, { ...opts, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token } });
+  if (session()?.token !== s.token) throw new Error('login');
   if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); showLogin(); throw new Error('login'); }
-  const d = await r.json();
   if (!r.ok || d.error) throw new Error(d.error || r.status);
   return d;
 }
@@ -778,7 +842,8 @@ function snTile(grid, icon, value, label, cls) {
 }
 function renderShelly() {
   const lights = $('shLights'), sensors = $('shSensors'), other = $('shOther');
-  lights.replaceChildren(); sensors.replaceChildren(); other.replaceChildren();
+  const editing = !!sensors.querySelector('form');
+  lights.replaceChildren(); if (!editing) sensors.replaceChildren(); other.replaceChildren();
   if (view === 'shelly' || view === 'lights') $('refresh').disabled = shLoading || shBusy;
   for (const d of shDevices) {
     for (const s of d.switches) {
@@ -799,8 +864,16 @@ function renderShelly() {
   $('shAlarm').textContent = alarm.length ? 'Alarma registrada: ' + alarm.map(d => d.name + (d.smoke ? ' · humo' : '') + (d.flood ? ' · agua' : '')).join(', ')
     : uncertain ? 'Sin alarmas en la última lectura. Hay datos sin actualizar o sensores sin conexión.'
     : checks.length ? 'Sin alarmas de humo ni agua en los sensores consultados.' : 'No hay datos de sensores de humo o agua.';
+  const groups = new Map();
   for (const d of shDevices) {
     if (shSensor(d)) {
+      if (editing) continue;
+      const roomId = d.room?.id ?? null;
+      if (!groups.has(roomId)) {
+        const section = document.createElement('section'); section.className = 'snroom';
+        const heading = document.createElement('h3'); heading.textContent = d.room?.name || 'Sin sala';
+        section.appendChild(heading); groups.set(roomId, section);
+      }
       const dev = document.createElement('div'); dev.className = 'sndev' + (d.online ? '' : ' off');
       const h = document.createElement('div'); h.className = 'sndevh';
       const nm = document.createElement('b'); nm.textContent = d.name;
@@ -816,7 +889,7 @@ function renderShelly() {
       if (d.smoke !== null) snTile(grid, d.smoke ? '🚨' : '💨', d.smoke ? '¡HUMO!' : 'Sin humo', 'Detector de humo', d.smoke ? 'alarm' : 'ok');
       if (d.flood !== null) snTile(grid, d.flood ? '🚨' : '🌊', d.flood ? '¡AGUA!' : 'Seco', 'Detector de agua', d.flood ? 'alarm' : 'ok');
       if (d.battery !== null) snTile(grid, '🔋', d.battery + ' %', 'Pila', d.battery <= 20 ? 'low' : '');
-      dev.appendChild(grid); sensors.appendChild(dev);
+      dev.appendChild(grid); groups.get(roomId).appendChild(dev);
     } else if (!d.switches.length) {
       const box = document.createElement('div'); box.className = 'alog';
       const title = document.createElement('b'); title.textContent = d.name;
@@ -825,6 +898,7 @@ function renderShelly() {
       box.append(title, data, connection); other.appendChild(box);
     }
   }
+  for (const [, section] of [...groups].sort(([a, x], [b, y]) => a === null ? 1 : b === null ? -1 : x.firstChild.textContent.localeCompare(y.firstChild.textContent, 'es'))) sensors.appendChild(section);
   if (!sensors.childElementCount && shDevices.length) sensors.innerHTML = '<div class="alog note">No hay sensores compatibles en tu cuenta de Shelly.</div>';
   $('shOtherTitle').hidden = !other.childElementCount;
 }
@@ -833,12 +907,13 @@ function renameSensor(d, dev) {
   const form = document.createElement('form'), input = document.createElement('input');
   input.value = d.name; input.maxLength = 60; input.setAttribute('aria-label', 'Nombre del sensor');
   const save = document.createElement('button'); save.textContent = 'Guardar'; save.className = 'small';
-  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancelar'; cancel.className = 'small'; cancel.onclick = () => form.remove();
+  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancelar'; cancel.className = 'small'; cancel.onclick = () => { form.remove(); renderShelly(); };
   form.append(input, save, cancel); dev.appendChild(form); input.focus(); input.select();
   form.onsubmit = async e => {
     e.preventDefault(); save.disabled = true; cancel.disabled = true;
     try {
       await api('/shelly/alias', { method: 'POST', body: JSON.stringify({ id: d.id, name: input.value.trim() }) });
+      form.remove();
       await loadShelly(true); status('Nombre del sensor guardado');
     } catch (e) { if (e.message !== 'login') status('No se pudo guardar: ' + e.message, true); }
     finally { save.disabled = false; cancel.disabled = false; }
@@ -870,28 +945,110 @@ async function switchShelly(d, s) {
   await loadShelly(true);
 }
 
-let cm = null, cms = [], cmSchedLoading = false;
+let mieleDevices = [], mieleLoading = false, mieleBusy = false, mieleStale = true;
+function renderMiele() {
+  const box = $('mlDevices'); box.replaceChildren();
+  const busy = mieleLoading || mieleBusy;
+  $('mlConnect').hidden = $('mlConnectNote').hidden = session()?.user !== 'antonio';
+  $('mlConnect').disabled = busy;
+  if (view === 'miele') $('refresh').disabled = busy;
+  for (const d of mieleDevices) {
+    const card = document.createElement('div'); card.className = 'sndev';
+    const title = document.createElement('h3'); title.textContent = d.name;
+    const state = document.createElement('div'); state.textContent = d.status;
+    const model = document.createElement('div'); model.className = 'note'; model.textContent = [d.type, d.model].filter(Boolean).join(' · ');
+    const program = document.createElement('div'); program.textContent = [d.program, d.phase, d.remaining !== null ? 'Restante: ' + Math.floor(d.remaining / 60) + ' h ' + d.remaining % 60 + ' min' : ''].filter(Boolean).join(' · ');
+    const temperatures = document.createElement('div');
+    temperatures.textContent = (d.temperatures || []).map(t => t.value.toLocaleString('es-ES') + (t.unit === 'Celsius' ? ' °C' : t.unit === 'Fahrenheit' ? ' °F' : ' ' + t.unit)).join(' · ');
+    const alert = document.createElement('div'); alert.className = d.failure ? 'alog shalarm' : 'note'; alert.textContent = d.failure ? 'Miele indica una avería. Revisa el aparato.' : d.info ? 'El aparato indica un aviso. Revísalo en Miele.' : '';
+    const controls = document.createElement('div'); controls.className = 'bar'; controls.style.flexWrap = 'wrap';
+    const button = document.createElement('button'); button.className = 'small'; button.textContent = 'Ver controles'; button.disabled = busy || mieleStale;
+    button.onclick = async () => {
+      button.disabled = true; button.textContent = 'Consultando controles…';
+      try {
+        const data = await api('/miele/actions?id=' + encodeURIComponent(d.id));
+        if (!controls.isConnected || mieleLoading || mieleBusy || mieleStale) return;
+        controls.replaceChildren();
+        for (const action of data.actions || []) {
+          const b = document.createElement('button'); b.className = 'small'; b.textContent = action.label;
+          b.onclick = () => sendMiele(d, action); controls.appendChild(b);
+        }
+        if (!controls.childElementCount) controls.textContent = 'No hay controles disponibles ahora para este aparato.';
+      } catch (e) {
+        if (e.message !== 'login' && controls.isConnected) { button.textContent = 'Reintentar consulta'; status('No se pudieron consultar los controles: ' + e.message, true); button.disabled = false; }
+      }
+    };
+    controls.appendChild(button); card.append(title, model, state, program, temperatures, alert, controls); box.appendChild(card);
+  }
+}
+async function loadMiele() {
+  if (mieleLoading || mieleBusy || !session()) return;
+  mieleLoading = true; renderMiele(); $('mlState').textContent = 'Consultando Miele…';
+  try {
+    const data = await api('/miele');
+    mieleDevices = data.devices || []; mieleStale = false;
+    $('mlState').textContent = !data.configured ? 'Faltan los secretos de Miele en Cloudflare.'
+      : !data.connected ? 'Cuenta sin conectar. Entra como antonio y pulsa Conectar Miele.'
+      : !mieleDevices.length ? 'No hay aparatos autorizados. Revisa tu cuenta y los permisos concedidos en Miele.'
+      : 'Consultado ' + new Date(data.checkedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    mieleStale = true;
+    if (e.message !== 'login') $('mlState').textContent = 'No disponible: ' + e.message + (mieleDevices.length ? '. Se muestran datos anteriores; los controles están desactivados.' : '');
+  } finally { mieleLoading = false; renderMiele(); }
+}
+async function sendMiele(device, action) {
+  if (mieleLoading || mieleBusy || mieleStale) return;
+  if (!confirm('¿' + action.label + ' en «' + device.name + '»? Comprueba que el aparato esté preparado y sea seguro hacerlo.')) return;
+  mieleBusy = true; renderMiele(); status('Enviando orden a Miele…');
+  let message = '', failed = false;
+  try {
+    await api('/miele/action', { method: 'POST', body: JSON.stringify({ id: device.id, action: action.key, confirmed: true }) });
+    message = 'Orden aceptada por Miele. Comprueba el estado del aparato.';
+  } catch (e) {
+    if (e.message !== 'login') { message = 'No se pudo confirmar la orden: ' + e.message + '. Comprueba el aparato antes de repetir.'; failed = true; }
+  } finally { mieleBusy = false; await loadMiele(); if (message) status(message, failed); }
+}
+$('mlConnect').onclick = async () => {
+  if (mieleBusy || mieleLoading || session()?.user !== 'antonio') return;
+  if (!confirm('¿Conectar Miele? Los aparatos que autorices estarán disponibles para los usuarios de esta app.')) return;
+  mieleBusy = true; renderMiele();
+  try {
+    const data = await api('/miele/connect', { method: 'POST', body: '{}' });
+    const target = new URL(data.url);
+    if (target.origin !== new URL(API).origin || target.pathname !== '/miele/authorize') throw new Error('Dirección de conexión no válida');
+    location.assign(target.href);
+  } catch (e) { if (e.message !== 'login') status('No se pudo iniciar la conexión: ' + e.message, true); }
+  finally { mieleBusy = false; renderMiele(); }
+};
+
+let cm = null, cms = [], cmSchedLoading = false, cmBusy = false, cmRevision = 0;
 function renderCm() {
   const b = $('cm');
-  b.disabled = cm === null;
+  b.disabled = cm === null || cmBusy;
   b.classList.toggle('on', cm === true); b.classList.toggle('off', cm !== true);
   $('cmTxt').textContent = cm ? 'Continuo ACTIVADO' : 'Modo continuo';
   if (cm !== null) $('cmState').textContent = cm ? 'Cada vez que llamen al timbre, el portal se abrirá solo.' : 'Modo continuo desactivado: el portal solo se abre con el botón.';
 }
 async function loadCm() {
+  if (cmBusy) return;
+  const revision = cmRevision;
   $('cmState').textContent = 'Consultando…';
-  try { cm = !!(await api('/cmode')).active; }
-  catch (e) { cm = null; if (e.message !== 'login') $('cmState').textContent = 'No disponible: ' + e.message; }
+  try {
+    const active = !!(await api('/cmode')).active;
+    if (revision !== cmRevision) return;
+    cm = active;
+  }
+  catch (e) { if (revision !== cmRevision) return; cm = null; if (e.message !== 'login') $('cmState').textContent = 'No disponible: ' + e.message; }
   renderCm();
 }
 $('cm').onclick = async () => {
-  if (cm === null) return;
+  if (cm === null || cmBusy) return;
   const to = !cm;
   if (!confirm(to ? '¿Activar el modo continuo? El portal se abrirá cada vez que llamen, hasta que lo desactives.' : '¿Desactivar el modo continuo?')) return;
-  $('cm').disabled = true;
+  cmBusy = true; cmRevision++; renderCm();
   try { await api('/cmode', { method: 'POST', body: JSON.stringify({ active: to }) }); cm = to; status(to ? 'Modo continuo activado' : 'Modo continuo desactivado'); }
   catch (e) { if (e.message !== 'login') status('No se pudo cambiar: ' + e.message, true); }
-  renderCm();
+  cmBusy = false; renderCm();
 };
 async function loadCmSched() {
   if (scheduleSaving) return;
@@ -922,9 +1079,8 @@ async function loadHistory() {
   const s = session(); if (!s) return;
   const box = $('history'); box.textContent = 'Cargando…';
   try {
-    const r = await fetch(API + '/history', { headers: { authorization: 'Bearer ' + s.token } });
+    const { r, d } = await apiFetch('/history', { headers: { authorization: 'Bearer ' + s.token } });
     if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
-    const d = await r.json();
     if (d.error) { box.textContent = 'No disponible: ' + d.error; return; }
     box.innerHTML = '';
     if (!d.entries.length) { box.innerHTML = '<div class="alog">Sin registros todavía.</div>'; return; }
@@ -1078,9 +1234,8 @@ async function saveSched(list) {
   scheduleControls(true);
   status('Guardando horarios…');
   try {
-    const r = await fetch(API + '/sched', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ entries: list }) });
+    const { r, d } = await apiFetch('/sched', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ entries: list }) });
     if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
-    const d = await r.json();
     if (r.ok && d.ok) { sched = list; $('schedForm').hidden = true; scEditing = null; render(); status('Horarios guardados'); }
     else status('No se pudieron guardar: ' + (d.error || r.status), true);
   } catch { status('Sin conexión.', true); }
@@ -1092,10 +1247,9 @@ async function loadAudit() {
   if (s?.user !== 'antonio') return;
   box.innerHTML = 'Cargando…';
   try {
-    const r = await fetch(API + '/audit', { headers: { authorization: 'Bearer ' + s.token } });
+    const { r, d } = await apiFetch('/audit', { headers: { authorization: 'Bearer ' + s.token } });
     if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
     if (r.status === 403) { box.innerHTML = 'Solo el administrador puede ver esto.'; return; }
-    const d = await r.json();
     if (d.error) { box.innerHTML = 'Error: ' + d.error; return; }
     box.innerHTML = '';
     if (!d.entries.length) { box.innerHTML = '<div class="alog">Sin registros todavía.</div>'; return; }
@@ -1114,10 +1268,9 @@ $('login').onsubmit = async e => {
   e.preventDefault();
   status('Entrando…');
   try {
-    const r = await fetch(API + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: $('did').value, pass: $('dpw').value }) });
+    const { r, d } = await apiFetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: $('did').value, pass: $('dpw').value }) });
     if (r.status === 401) return status('Usuario o contraseña incorrectos', true);
     if (!r.ok) throw new Error();
-    const d = await r.json();
     localStorage.setItem('vh', JSON.stringify({ token: d.token, user: d.user }));
     localStorage.setItem('uhome', JSON.stringify(d.uponor));
     $('dpw').value = '';
@@ -1131,9 +1284,8 @@ $('open').onclick = async () => {
   if (!s) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
   $('open').disabled = true; status('Abriendo portal…');
   try {
-    const r = await fetch(API + '/open', { method: 'POST', headers: { authorization: 'Bearer ' + s.token } });
+    const { r, d } = await apiFetch('/open', { method: 'POST', headers: { authorization: 'Bearer ' + s.token } });
     if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
-    const d = await r.json();
     status(r.ok ? 'Portal abierto' : 'No se pudo abrir: ' + (d.error || r.status), !r.ok);
   } catch { status('No se pudo abrir el portal', true); }
   finally { $('open').disabled = false; }
@@ -1147,34 +1299,48 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'shelly' || c.dataset.v === 'lights') loadShelly();
   if (c.dataset.v === 'notifications') loadPush();
   if (c.dataset.v === 'freezer') loadFreezer(true);
+  if (c.dataset.v === 'miele') loadMiele();
 };
 $('back').onclick = () => { showView('home'); status(''); homeStatus(); };
 $('logout').onclick = async () => {
+  if (modeBusy || Object.keys(timers).length || scheduleSaving || shBusy || sbBusy || cmBusy || mieleBusy || $('open').disabled) return status('Espera a que termine el cambio antes de cerrar sesión.', true);
   if (pushBusy) return status('Espera a que termine la operación de notificaciones.', true);
   $('logout').disabled = true;
   try { await removePush(); } catch {}
   localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('fzCard').textContent = '—'; $('sbList').replaceChildren(); $('awList').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
+  mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren();
 };
-$('refresh').onclick = () => view === 'freezer' ? loadFreezer(true) : view === 'shelly' || view === 'lights' ? loadShelly(true) : refresh();
+$('refresh').onclick = () => view === 'miele' ? loadMiele() : view === 'freezer' ? loadFreezer(true) : view === 'shelly' || view === 'lights' ? loadShelly(true) : refresh();
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
+function refreshVisible() {
+  if (document.hidden || !session()) return;
+  if (creds() && view === 'heating') refresh();
+  else if (view === 'shelly' || view === 'lights') loadShelly(true);
+  else if (view === 'notifications') loadPush();
+  else if (view === 'home') homeStatus();
+  else if (view === 'freezer') loadFreezer();
+  else if (view === 'portal') { loadCm(); loadHistory(); }
+  else if (view === 'switchbot' || view === 'awning') loadBots();
+  else if (view === 'miele') loadMiele();
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (sock) sock.close(); sock = null; }
-  else if (creds() && view === 'heating') refresh();
-  else if (session() && (view === 'shelly' || view === 'lights')) loadShelly(true);
-  else if (session() && view === 'notifications') loadPush();
-  else if (session() && view === 'home') homeStatus();
-  else if (session() && view === 'freezer') loadFreezer();
+  else refreshVisible();
 });
+window.addEventListener('online', refreshVisible);
 setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
 setInterval(() => { if ((view === 'shelly' || view === 'lights') && !document.hidden && session() && !$('shSensors').querySelector('form')) loadShelly(true); }, 60000);
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
+setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
+setInterval(() => { if (view === 'miele' && !document.hidden && session()) loadMiele(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 if (creds() && session()) {
   const target = new URLSearchParams(location.search).get('v');
   if (target === 'heating') { showView(target); refresh(); loadSched(); }
   if (target === 'portal') { showView(target); loadCm(); loadCmSched(); loadHistory(); }
+  if (target === 'miele') { showView(target); loadMiele(); }
 }
 </script>
 </body>
