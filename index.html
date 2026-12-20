@@ -64,6 +64,10 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .card .ic{font-size:36px;line-height:1}
 .card .t{font-weight:700;font-size:16px;margin-top:10px}
 .card .d{font-size:13px;color:#9ca3af;margin-top:3px}
+.card{position:relative}
+.dot{position:absolute;top:12px;right:12px;width:12px;height:12px;border-radius:50%;border:2px solid #6b7280}
+.dot.on{background:#34d399;border-color:#34d399;box-shadow:0 0 8px rgba(52,211,153,.8)}
+.dot.alarm{background:#f87171;border-color:#f87171;box-shadow:0 0 8px rgba(248,113,113,.8)}
 #back{font-size:15px;font-weight:600;color:#93c5fd}
 #schedForm{flex-wrap:wrap;gap:8px}
 #schedForm select,#schedForm input{padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit}
@@ -148,11 +152,11 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <section id="v_home">
   <h2>Módulos</h2>
   <div class="cards">
-    <button class="card" data-v="heating"><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
-    <button class="card" data-v="portal"><div class="ic">🔔</div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
+    <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
+    <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic">🔔</div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
     <button class="card" data-v="switchbot"><div class="ic">❄️</div><div class="t">Aire acondicionado</div><div class="d">Pulsar el botón del aire</div></button>
-    <button class="card" data-v="shelly"><div class="ic">💡</div><div class="t">Shelly</div><div class="d">Luces y sensores</div></button>
-    <button class="card" data-v="notifications"><div class="ic">📣</div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
+    <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic">💡</div><div class="t">Shelly</div><div class="d">Luces y sensores</div></button>
+    <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic">📣</div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
     <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
   </div>
@@ -438,11 +442,46 @@ function showView(v) {
   $('refresh').hidden = v !== 'heating' && v !== 'shelly';
 }
 
+function setDot(v, state) {
+  const d = document.querySelector('.card[data-v="' + v + '"] .dot');
+  if (!d) return;
+  d.hidden = state === null;
+  d.className = 'dot' + (state === 'on' ? ' on' : state === 'alarm' ? ' alarm' : '');
+}
+async function homeStatus() {
+  (async () => {
+    try {
+      if (!rooms.length) await discover();
+      const ids = []; for (const r of rooms) ids.push(r.base + 15);
+      const v = await read(ids);
+      setDot('heating', rooms.some(r => +v[r.base + 15] > 0) ? 'on' : 'off');
+    } catch { setDot('heating', null); }
+  })();
+  (async () => {
+    try { setDot('portal', (await api('/cmode')).active ? 'on' : 'off'); }
+    catch (e) { if (e.message !== 'login') setDot('portal', null); }
+  })();
+  (async () => {
+    try {
+      const ds = (await api('/shelly')).devices || [];
+      setDot('shelly', ds.some(d => d.smoke === true || d.flood === true) ? 'alarm' : ds.some(d => d.switches.some(s => s.on)) ? 'on' : 'off');
+    } catch (e) { if (e.message !== 'login') setDot('shelly', null); }
+  })();
+  (async () => {
+    try {
+      if (!pushSupported()) return setDot('notifications', null);
+      const sub = await (await pushRegistration()).pushManager.getSubscription();
+      if (!sub || Notification.permission !== 'granted') return setDot('notifications', 'off');
+      setDot('notifications', (await api('/push/status', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) })).active ? 'on' : 'off');
+    } catch (e) { if (e.message !== 'login') setDot('notifications', null); }
+  })();
+}
 function showLogin() { $('login').hidden = false; $('main').hidden = true; $('back').hidden = true; $('refresh').hidden = true; }
 function showMain() {
   $('login').hidden = true; $('main').hidden = false; showView('home'); status('');
   const s = session();
   $('cardaudit').hidden = !s || s.user !== 'antonio';
+  homeStatus();
 }
 
 function logAct(a) {
@@ -887,7 +926,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'shelly') loadShelly();
   if (c.dataset.v === 'notifications') loadPush();
 };
-$('back').onclick = () => { showView('home'); status(''); };
+$('back').onclick = () => { showView('home'); status(''); homeStatus(); };
 $('logout').onclick = async () => {
   if (pushBusy) return status('Espera a que termine la operación de notificaciones.', true);
   $('logout').disabled = true;
@@ -902,9 +941,11 @@ document.addEventListener('visibilitychange', () => {
   else if (creds() && view === 'heating') refresh();
   else if (session() && view === 'shelly') loadShelly();
   else if (session() && view === 'notifications') loadPush();
+  else if (session() && view === 'home') homeStatus();
 });
 setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
 setInterval(() => { if (view === 'shelly' && !document.hidden && session()) loadShelly(); }, 60000);
+setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 if (creds() && session()) {
   const target = new URLSearchParams(location.search).get('v');
