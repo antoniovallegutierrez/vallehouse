@@ -171,16 +171,21 @@ input,select{max-width:100%}
   <section id="v_home">
   <h2>Módulos</h2>
   <div class="cards">
-    <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
+    <button class="card" data-v="freezer"><div class="ic">🧊</div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
     <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic">🔔</div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
-    <button class="card" data-v="switchbot"><div class="ic">🌬️</div><div class="t">Climatización</div><div class="d">Calor o frío Daikin</div></button>
-    <button class="card" data-v="awning"><div class="ic">⛱️</div><div class="t">Toldo</div><div class="d">Pulsar el botón del toldo</div></button>
+    <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
+    <button class="card" data-v="switchbot"><div class="ic">🌬️</div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic">💡</div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic">🌡️</div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
-    <button class="card" data-v="freezer"><div class="ic">🧊</div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
+    <button class="card" data-v="awning"><div class="ic">⛱️</div><div class="t">Toldo</div><div class="d">Pulsar el botón del toldo</div></button>
     <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic">📣</div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
-    <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
-    <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
+    <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic">⚙️</div><div class="t">Admin</div><div class="d">Administración</div></button>
+  </div>
+  </section>
+  <section id="v_admin" hidden>
+  <h2>Admin</h2>
+  <div class="cards">
+    <button class="card" data-v="audit"><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
   </div>
   </section>
   <section id="v_heating" hidden>
@@ -246,7 +251,7 @@ input,select{max-width:100%}
   <div id="history">Cargando…</div>
   </section>
   <section id="v_switchbot" hidden>
-  <h2>Climatización</h2>
+  <h2>Aire acondicionado</h2>
   <div class="bigbtns" id="sbList" style="flex-wrap:wrap"></div>
   <div class="alog" id="sbState" role="status" aria-live="polite">Buscando pulsadores…</div>
   <button class="small" id="sbRefresh">Actualizar dispositivos</button>
@@ -489,10 +494,12 @@ async function setEco(v) {
   finally { modeBusy = false; $('home').disabled = false; $('away').disabled = false; }
 }
 function showView(v) {
+  if ((v === 'admin' || v === 'audit') && session()?.user !== 'antonio') v = 'home';
   if (v !== 'heating' && !scheduleSaving) { $('schedForm').hidden = true; scEditing = null; }
   if (v !== 'portal' && !scheduleSaving) { $('cmForm').hidden = true; cmEditing = null; }
   view = v;
   $('v_home').hidden = v !== 'home';
+  $('v_admin').hidden = v !== 'admin';
   $('v_heating').hidden = v !== 'heating';
   $('v_portal').hidden = v !== 'portal';
   $('v_audit').hidden = v !== 'audit';
@@ -560,7 +567,7 @@ function showLogin() { $('login').hidden = false; $('main').hidden = true; $('ba
 function showMain() {
   $('login').hidden = true; $('main').hidden = false; showView('home'); status('');
   const s = session();
-  $('cardaudit').hidden = !s || s.user !== 'antonio';
+  $('cardadmin').hidden = !s || s.user !== 'antonio';
   homeStatus();
 }
 
@@ -1082,6 +1089,7 @@ async function saveSched(list) {
 
 async function loadAudit() {
   const s = session(), box = $('audit');
+  if (s?.user !== 'antonio') return;
   box.innerHTML = 'Cargando…';
   try {
     const r = await fetch(API + '/audit', { headers: { authorization: 'Bearer ' + s.token } });
