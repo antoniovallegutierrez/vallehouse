@@ -152,6 +152,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
     <button class="card" data-v="portal"><div class="ic">🔔</div><div class="t">Timbre</div><div class="d">Portal y modo continuo</div></button>
     <button class="card" data-v="switchbot"><div class="ic">❄️</div><div class="t">Aire acondicionado</div><div class="d">Pulsar el botón del aire</div></button>
     <button class="card" data-v="shelly"><div class="ic">💡</div><div class="t">Shelly</div><div class="d">Luces y sensores</div></button>
+    <button class="card" data-v="notifications"><div class="ic">📣</div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
     <button class="card" data-v="audit" id="cardaudit" hidden><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" disabled><div class="ic">➕</div><div class="t">Próximamente</div><div class="d">Más módulos</div></button>
   </div>
@@ -234,6 +235,14 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
   <h2 id="shOtherTitle" hidden>Otros aparatos</h2>
   <div id="shOther"></div>
   <div class="alog note">Estado de Shelly Cloud, actualizado cada minuto mientras estás aquí. Los sensores a pilas pueden mostrar su última lectura o estar dormidos. No sustituye las alarmas del aparato ni de Shelly.</div>
+  </section>
+  <section id="v_notifications" hidden>
+  <h2>Notificaciones en este móvil</h2>
+  <div class="alog" id="pushState" role="status" aria-live="polite">Consultando…</div>
+  <div class="bar"><button id="pushEnable" disabled>Activar notificaciones</button><button id="pushDisable" disabled>Desactivar</button></div>
+  <div class="bar"><button id="pushTest" disabled>Enviar aviso de prueba</button></div>
+  <div class="alog note">Al activarlas recibirás por defecto el inicio y el fin de todas las programaciones de calefacción y modo continuo, incluidas las ya guardadas, aunque la app esté cerrada. No tienes que modificar los horarios.</div>
+  <div class="alog note">En iPhone: iOS 16.4 o posterior, abre la app en Safari → Compartir → Añadir a pantalla de inicio. Después ábrela desde su icono y activa los avisos. En Android usa un navegador compatible, como Chrome. Cada móvil debe activarlos por separado. Necesitan Internet y pueden llegar con retraso; no sustituyen alarmas de seguridad.</div>
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
@@ -424,6 +433,7 @@ function showView(v) {
   $('v_audit').hidden = v !== 'audit';
   $('v_switchbot').hidden = v !== 'switchbot';
   $('v_shelly').hidden = v !== 'shelly';
+  $('v_notifications').hidden = v !== 'notifications';
   $('back').hidden = v === 'home';
   $('refresh').hidden = v !== 'heating' && v !== 'shelly';
 }
@@ -497,6 +507,81 @@ $('sbPress').onclick = async () => {
     await new Promise(r => setTimeout(r, 2200));
     sbBusy = false; renderBots();
   }
+};
+
+let pushSub = null, pushActive = false, pushBusy = false;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+const pushB64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function renderPush() {
+  $('pushEnable').disabled = pushBusy || !pushSupported() || pushActive;
+  $('pushDisable').disabled = pushBusy || !pushSub;
+  $('pushTest').disabled = pushBusy || !pushActive;
+}
+async function pushRegistration() {
+  await navigator.serviceWorker.register('./worker.js', { type: 'module', scope: './' });
+  let timer;
+  try {
+    return await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('No se pudo preparar el móvil. Cierra y vuelve a abrir la app.')), 20000); })]);
+  } finally { clearTimeout(timer); }
+}
+async function loadPush() {
+  if (pushBusy) return;
+  pushActive = false; pushSub = null;
+  if (!pushSupported()) {
+    $('pushState').textContent = 'Este navegador no admite avisos. En iPhone añade la app a la pantalla de inicio con Safari y ábrela desde su icono. En Android prueba con Chrome.';
+    renderPush(); return;
+  }
+  pushBusy = true; renderPush(); $('pushState').textContent = 'Consultando este móvil…';
+  try {
+    pushSub = await (await pushRegistration()).pushManager.getSubscription();
+    if (pushSub && Notification.permission === 'granted') pushActive = !!(await api('/push/status', { method: 'POST', body: JSON.stringify({ endpoint: pushSub.endpoint }) })).active;
+    $('pushState').textContent = Notification.permission === 'denied' ? 'Los avisos están bloqueados. Permítelos en los ajustes del navegador o del móvil y vuelve a abrir la app.'
+      : pushActive ? 'Activadas: inicio y fin de todas las programaciones.' : 'Desactivadas en este móvil. Pulsa Activar y acepta el permiso.';
+  } catch (e) { if (e.message !== 'login') $('pushState').textContent = 'No disponible: ' + e.message; }
+  finally { pushBusy = false; renderPush(); }
+}
+$('pushEnable').onclick = async () => {
+  if (pushBusy || !pushSupported()) return;
+  pushBusy = true; renderPush();
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') throw new Error('No se ha concedido permiso. Revisa los ajustes de notificaciones de tu móvil.');
+    const reg = await pushRegistration();
+    pushSub = await reg.pushManager.getSubscription();
+    let publicKey;
+    if (pushSub?.options.applicationServerKey) publicKey = pushB64(pushSub.options.applicationServerKey);
+    else {
+      publicKey = (await api('/push/key')).publicKey;
+      pushSub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushBytes(publicKey) });
+    }
+    await api('/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: pushSub.toJSON(), publicKey }) });
+    pushActive = true; $('pushState').textContent = 'Activadas: inicio y fin de todas las programaciones. Puedes enviar un aviso de prueba.';
+  } catch (e) { if (e.message !== 'login') $('pushState').textContent = 'No se pudieron activar: ' + e.message; }
+  finally { pushBusy = false; renderPush(); }
+};
+async function removePush() {
+  if (!pushSupported() || (!pushSub && Notification.permission !== 'granted')) return;
+  const sub = pushSub || await (await pushRegistration()).pushManager.getSubscription();
+  if (!sub) return;
+  try { await api('/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }); }
+  finally { await sub.unsubscribe(); pushSub = null; pushActive = false; }
+}
+$('pushDisable').onclick = async () => {
+  if (pushBusy) return;
+  pushBusy = true; renderPush();
+  try { await removePush(); $('pushState').textContent = 'Notificaciones desactivadas en este móvil.'; }
+  catch (e) { if (e.message !== 'login') $('pushState').textContent = 'No se pudo confirmar la baja: ' + e.message; }
+  finally { pushBusy = false; renderPush(); }
+};
+$('pushTest').onclick = async () => {
+  if (pushBusy || !pushActive || !pushSub) return;
+  pushBusy = true; renderPush();
+  try {
+    await api('/push/test', { method: 'POST', body: JSON.stringify({ endpoint: pushSub.endpoint }) });
+    $('pushState').textContent = 'Aviso de prueba enviado al servicio del móvil. Comprueba que te llega, también con la app cerrada.';
+  } catch (e) { if (e.message !== 'login') $('pushState').textContent = 'No se pudo enviar: ' + e.message; }
+  finally { pushBusy = false; renderPush(); }
 };
 
 let shDevices = [], shLoading = false, shBusy = false, shStale = true;
@@ -800,9 +885,15 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'switchbot') loadBots();
   if (c.dataset.v === 'shelly') loadShelly();
+  if (c.dataset.v === 'notifications') loadPush();
 };
 $('back').onclick = () => { showView('home'); status(''); };
-$('logout').onclick = () => { localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; showLogin(); };
+$('logout').onclick = async () => {
+  if (pushBusy) return status('Espera a que termine la operación de notificaciones.', true);
+  $('logout').disabled = true;
+  try { await removePush(); } catch {}
+  localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
+};
 $('refresh').onclick = () => view === 'shelly' ? loadShelly() : refresh();
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
@@ -810,10 +901,16 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (sock) sock.close(); sock = null; }
   else if (creds() && view === 'heating') refresh();
   else if (session() && view === 'shelly') loadShelly();
+  else if (session() && view === 'notifications') loadPush();
 });
 setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
 setInterval(() => { if (view === 'shelly' && !document.hidden && session()) loadShelly(); }, 60000);
 creds() && session() ? showMain() : showLogin();
+if (creds() && session()) {
+  const target = new URLSearchParams(location.search).get('v');
+  if (target === 'heating') { showView(target); refresh(); loadSched(); }
+  if (target === 'portal') { showView(target); loadCm(); loadCmSched(); loadHistory(); }
+}
 </script>
 </body>
 </html>
