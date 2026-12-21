@@ -515,19 +515,22 @@ async function setEco(v) {
   try {
     if (!rooms.length) await discover();
     await write({ [ECO]: v });
-    // The module rewrites every room setpoint when the mode changes, so ours must land after it.
+    // The module rewrites every room setpoint about a minute after the mode changes: ours must land
+    // after it, and the worker puts them back once more when that rewrite has happened.
     await new Promise(r => setTimeout(r, 3000));
     const vals = {};
     for (const r of rooms) vals[r.base + 11] = t;
     await write(vals);
+    try { await api('/heating/fix', { method: 'POST', body: JSON.stringify({ temps: vals }) }); }
+    catch { logAct('aviso: no pudo programarse la reposición de consignas tras el cambio de modo'); }
     status('Comprobando temperaturas…');
-    for (let i = 0; i < 10; i++) {
-      await new Promise(r => setTimeout(r, 3000));
+    for (let i = 0; i < 3; i++) {
+      await new Promise(r => setTimeout(r, 2000));
       const got = await read(Object.keys(vals));
       const missing = Object.fromEntries(Object.entries(vals).filter(([id, n]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - n) > 0.05));
       if (Object.keys(missing).length) await write(missing);
     }
-    await new Promise(r => setTimeout(r, 3000));
+    await new Promise(r => setTimeout(r, 2000));
     const got = await read([ECO, ...Object.keys(vals)]);
     if (Number(got[ECO]) !== v) throw new Error('modo sin confirmar');
     if (Object.entries(vals).some(([id, n]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - n) > 0.05)) throw new Error('temperaturas sin confirmar');
