@@ -533,7 +533,7 @@ function mieleDevice(id, d) {
   const ident = d.ident || {}, state = d.state || {};
   const text = v => typeof v === 'string' ? v.slice(0, 100) : '';
   const minutesOf = a => Array.isArray(a) && a.length === 2 && a.every(Number.isInteger) && a[0] >= 0 && a[1] >= 0 && a[1] < 60 ? a[0] * 60 + a[1] : null;
-  const remaining = minutesOf(state.remainingTime), elapsed = minutesOf(state.elapsedTime);
+  const remaining = minutesOf(state.remainingTime), elapsed = minutesOf(state.elapsedTime), start = minutesOf(state.startTime);
   const extras = [];
   for (const f of ['spinningSpeed', 'dryingStep', 'ventilationStep']) { const v = text(state[f]?.value_localized); if (v) extras.push(v); }
   if (Number.isInteger(state.batteryLevel)) extras.push('Batería ' + state.batteryLevel + '%');
@@ -541,14 +541,19 @@ function mieleDevice(id, d) {
   if (plates.length) extras.push('Zonas: ' + plates.slice(0, 6).join(' · '));
   const eco = state.ecoFeedback;
   if (eco && (num(eco.waterForecast) !== null || num(eco.energyForecast) !== null)) extras.push('Previsión:' + (num(eco.waterForecast) !== null ? ' agua ' + Math.round(num(eco.waterForecast) * 100) + '%' : '') + (num(eco.energyForecast) !== null ? ' energía ' + Math.round(num(eco.energyForecast) * 100) + '%' : ''));
+  if (state.light?.value_raw === 1) extras.push('Luz encendida');
+  if (state.ambientLight?.value_raw === 1) extras.push('Luz ambiente encendida');
+  const ptype = text(state.programType?.value_localized);
+  if (ptype) extras.push(ptype);
   return {
     id, name: text(ident.deviceName) || text(ident.type?.value_localized) || 'Aparato Miele',
     type: text(ident.type?.value_localized), model: text(ident.deviceIdentLabel?.techType),
     status: text(state.status?.value_localized) || 'Sin estado disponible',
     statusRaw: Number.isInteger(state.status?.value_raw) ? state.status.value_raw : null,
     program: text(state.ProgramID?.value_localized), phase: text(state.programPhase?.value_localized),
-    remaining: remaining > 0 ? remaining : null, elapsed: elapsed > 0 ? elapsed : null, extras,
+    remaining: remaining > 0 ? remaining : null, elapsed: elapsed > 0 ? elapsed : null, startIn: start > 0 ? start : null, extras,
     failure: state.signalFailure === true, info: state.signalInfo === true, door: state.signalDoor === true,
+    ...(state.remoteEnable && typeof state.remoteEnable === 'object' ? { remote: { full: state.remoteEnable.fullRemoteControl === true, smartGrid: state.remoteEnable.smartGrid === true, mobileStart: state.remoteEnable.mobileStart === true } } : {}),
     temperatures: (Array.isArray(state.temperature) ? state.temperature : []).filter(t => t && t.value_raw !== -32768 && num(t.value_localized) !== null).map(t => ({ value: t.value_localized, unit: text(t.unit) })),
     targets: (Array.isArray(state.targetTemperature) ? state.targetTemperature : []).filter(t => t && t.value_raw !== -32768 && num(t.value_localized) !== null).map(t => ({ zone: Number.isInteger(t.zone) ? t.zone : null, value: t.value_localized, unit: text(t.unit) }))
   };
@@ -646,6 +651,151 @@ async function mieleOAuth(req, env) {
   } catch (e) { return fail('token: ' + (e && e.message ? e.message : e)); }
 }
 
+// ---- Philips Hue (nube oficial) ----
+const HUE_AUTH = 'https://api.meethue.com/oauth2/';
+const HUE_API = 'https://api.meethue.com/route';
+const HUE_CALLBACK = 'https://vallehouse.antonio-valle-gutierrez.workers.dev/hue/callback';
+const HUE_APP = 'https://antoniovallegutierrez.github.io/vallehouse/?v=lights';
+function hueConfig(env) {
+  if (!env.HUE_CLIENT_ID || !env.HUE_CLIENT_SECRET || !env.HUE_APP_ID) throw new Error('Faltan los secretos de Hue en Cloudflare');
+}
+async function hueTokenExchange(env, params, refresh = false) {
+  hueConfig(env);
+  const target = new URL(HUE_AUTH + 'token');
+  target.search = new URLSearchParams(refresh ? { grant_type: 'refresh_token' } : params);
+  const r = await fetch(target, {
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000),
+    headers: { authorization: 'Basic ' + btoa(env.HUE_CLIENT_ID + ':' + env.HUE_CLIENT_SECRET), ...(refresh ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+    ...(refresh ? { body: new URLSearchParams({ refresh_token: params.refresh_token }).toString() } : {})
+  });
+  if (!r.ok) throw new Error('No se pudo autorizar Hue (' + r.status + '). Vuelve a conectar la cuenta.');
+  const d = await r.json();
+  if (typeof d.access_token !== 'string' || !d.access_token || !Number.isFinite(d.expires_in) || d.expires_in <= 0) throw new Error('Hue no devolvió un token válido');
+  const token = { access_token: d.access_token, refresh_token: typeof d.refresh_token === 'string' ? d.refresh_token : null, expires_at: Date.now() + d.expires_in * 1000 };
+  await mieleKV(env).put('hue_token', JSON.stringify(token));
+  return token;
+}
+let hueRefreshing = null;
+async function hueAccess(env) {
+  const saved = JSON.parse(await mieleKV(env).get('hue_token') || 'null');
+  if (saved && typeof saved.access_token === 'string' && saved.expires_at > Date.now() + 60000) return saved.access_token;
+  if (saved && typeof saved.refresh_token === 'string') {
+    if (!hueRefreshing) hueRefreshing = hueTokenExchange(env, { refresh_token: saved.refresh_token }, true).finally(() => { hueRefreshing = null; });
+    return (await hueRefreshing).access_token;
+  }
+  throw new Error('La cuenta de Hue no está conectada');
+}
+async function hueRequest(env, method, path, body) {
+  const r = await fetch(HUE_API + path, {
+    method, redirect: 'manual', signal: AbortSignal.timeout(10000),
+    headers: { authorization: 'Bearer ' + await hueAccess(env), accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  if (r.status === 401 || r.status === 403) throw new Error('Hue no permite el acceso. Vuelve a conectar la cuenta.');
+  if (r.status === 429) throw new Error('Hue limita las peticiones. Espera un momento.');
+  if (!r.ok) throw new Error('Hue no confirmó la orden (' + r.status + ')');
+  const text = await r.text();
+  return text ? JSON.parse(text) : null;
+}
+async function hueUser(env) {
+  const kv = mieleKV(env), saved = JSON.parse(await kv.get('hue_user') || 'null');
+  if (saved && typeof saved.username === 'string' && saved.username) return saved.username;
+  const token = await hueAccess(env);
+  const put = await fetch(HUE_API + '/api/0/config', { method: 'PUT', redirect: 'manual', signal: AbortSignal.timeout(10000), headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ linkbutton: true }) });
+  if (!put.ok) throw new Error('Hue no permitió activar el enlace con el puente (' + put.status + ')');
+  const r = await fetch(HUE_API + '/api', { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000), headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ devicetype: 'vallehouse#nube' }) });
+  if (!r.ok) throw new Error('Hue no creó el acceso al puente (' + r.status + ')');
+  const d = await r.json();
+  const username = Array.isArray(d) && d[0] && d[0].success && typeof d[0].success.username === 'string' ? d[0].success.username : '';
+  if (!username) throw new Error('Hue no devolvió el usuario del puente');
+  await kv.put('hue_user', JSON.stringify({ username }));
+  return username;
+}
+async function hueOAuth(req, env) {
+  const url = new URL(req.url), state = url.searchParams.get('state') || '';
+  const fail = (motivo = '') => new Response('No se pudo conectar Philips Hue' + (motivo ? ' (' + motivo + ')' : '') + '. Vuelve a la app e inténtalo de nuevo.', {
+    status: 400, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }
+  });
+  if (req.method !== 'GET' || !/^[a-f0-9-]{72}$/.test(state)) return fail();
+  const kv = mieleKV(env), saved = await kv.get('hue_oauth:' + state);
+  if (!saved) return fail();
+  const record = JSON.parse(saved);
+  if (record.user !== 'antonio' || !users(env).antonio || record.signature !== await sign(env, 'antonio') || Date.now() - record.created > 600000) return fail();
+  if (url.pathname === '/hue/authorize') {
+    const target = new URL(HUE_AUTH + 'auth');
+    target.search = new URLSearchParams({ clientid: env.HUE_CLIENT_ID, appid: env.HUE_APP_ID, deviceid: 'vallehouse', devicename: "Valle's House", state, response_type: 'code' });
+    return new Response(null, { status: 303, headers: { location: target.href, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  }
+  await kv.delete('hue_oauth:' + state);
+  if (url.searchParams.has('error') || !url.searchParams.get('code')) return fail();
+  try {
+    await hueTokenExchange(env, { grant_type: 'authorization_code', code: url.searchParams.get('code') });
+    await hueUser(env);
+    await logAct(env, 'antonio', 'conectó la cuenta de Philips Hue');
+    return new Response(null, { status: 303, headers: { location: HUE_APP, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  } catch (e) { return fail(e && e.message ? e.message : String(e)); }
+}
+function hueLightInfo(l) {
+  const txt = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+  return {
+    id: txt(l.id, 64),
+    name: txt(l.metadata?.name, 60) || 'Luz',
+    on: l.on?.on === true,
+    brightness: l.dimming && Number.isFinite(l.dimming.brightness) ? Math.round(l.dimming.brightness) : null,
+    color: l.color?.xy && Number.isFinite(l.color.xy.x) && Number.isFinite(l.color.xy.y) ? { x: l.color.xy.x, y: l.color.xy.y } : null,
+    ct: l.color_temperature ? {
+      mirek: l.color_temperature.mirek_valid === true && Number.isFinite(l.color_temperature.mirek) ? l.color_temperature.mirek : null,
+      min: Number.isFinite(l.color_temperature.mirek_schema?.mirek_minimum) ? l.color_temperature.mirek_schema.mirek_minimum : 153,
+      max: Number.isFinite(l.color_temperature.mirek_schema?.mirek_maximum) ? l.color_temperature.mirek_schema.mirek_maximum : 500
+    } : null,
+    effects: Array.isArray(l.effects?.effect_values) ? l.effects.effect_values.filter(e => typeof e === 'string' && /^[a-z_]{2,20}$/.test(e)).slice(0, 10) : [],
+    effect: typeof l.effects?.status === 'string' && l.effects.status !== 'no_effect' ? l.effects.status.slice(0, 20) : null
+  };
+}
+async function hueState(env) {
+  let configured = true;
+  try { hueConfig(env); } catch { configured = false; }
+  if (!configured || !await mieleKV(env).get('hue_token')) return { configured, connected: false, checkedAt: new Date().toISOString() };
+  const bridge = await hueUser(env);
+  const base = '/clip/' + encodeURIComponent(bridge) + '/resource';
+  const [lights, rooms, grouped, scenes] = await Promise.all([
+    hueRequest(env, 'GET', base + '/light'),
+    hueRequest(env, 'GET', base + '/room').catch(() => ({ data: [] })),
+    hueRequest(env, 'GET', base + '/grouped_light').catch(() => ({ data: [] })),
+    hueRequest(env, 'GET', base + '/scene').catch(() => ({ data: [] }))
+  ]);
+  const glMap = {};
+  for (const g of grouped?.data || []) if (g && typeof g.id === 'string') glMap[g.id] = { on: g.on?.on === true, brightness: g.dimming && Number.isFinite(g.dimming.brightness) ? Math.round(g.dimming.brightness) : null };
+  const roomList = (rooms?.data || []).map(r => {
+    const gl = (Array.isArray(r.services) ? r.services : []).find(s => s && s.rtype === 'grouped_light' && typeof s.rid === 'string');
+    return {
+      id: typeof r.id === 'string' ? r.id : '',
+      name: (typeof r.metadata?.name === 'string' ? r.metadata.name : '').slice(0, 60) || 'Habitación',
+      grouped: gl ? gl.rid : null,
+      on: gl && glMap[gl.rid] ? glMap[gl.rid].on : null,
+      brightness: gl && glMap[gl.rid] ? glMap[gl.rid].brightness : null
+    };
+  }).filter(r => r.id);
+  const lightList = (lights?.data || []).map(hueLightInfo).filter(l => l.id).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const sceneList = (scenes?.data || []).map(s => ({
+    id: typeof s.id === 'string' ? s.id : '',
+    name: (typeof s.metadata?.name === 'string' ? s.metadata.name : '').slice(0, 60) || 'Escena',
+    group: typeof s.group?.rid === 'string' ? s.group.rid : ''
+  })).filter(s => s.id && s.group);
+  return { configured, connected: true, checkedAt: new Date().toISOString(), rooms: roomList, lights: lightList, scenes: sceneList };
+}
+function hueHexXy(hex) {
+  if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) throw new Error('Color no válido');
+  const lin = v => { v /= 255; return v > 0.04045 ? Math.pow((v + 0.055) / 1.055, 2.4) : v / 12.92; };
+  const r = lin(parseInt(hex.slice(1, 3), 16)), g = lin(parseInt(hex.slice(3, 5), 16)), b = lin(parseInt(hex.slice(5, 7), 16));
+  const X = r * 0.664511 + g * 0.154324 + b * 0.162028;
+  const Y = r * 0.283881 + g * 0.668433 + b * 0.047685;
+  const Z = r * 0.000088 + g * 0.07231 + b * 0.986039;
+  const sum = X + Y + Z;
+  if (sum <= 0) return { x: 0.3127, y: 0.329 };
+  return { x: Math.round((X / sum) * 10000) / 10000, y: Math.round((Y / sum) * 10000) / 10000 };
+}
+const hueLabel = v => typeof v === 'string' && v.trim() ? v.replace(/[\r\n]+/g, ' ').slice(0, 120) : '';
 const pushEncode = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const pushDecode = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
 const pushText = s => new TextEncoder().encode(s);
@@ -755,6 +905,7 @@ export default {
     const path = new URL(req.url).pathname;
     try {
       if (path === '/miele/authorize' || path === '/miele/callback') return await mieleOAuth(req, env);
+      if (path === '/hue/authorize' || path === '/hue/callback') return await hueOAuth(req, env);
       if (path === '/login') {
         const { user, pass } = await req.json();
         const u = String(user || '').trim().toLowerCase();
@@ -852,26 +1003,110 @@ export default {
           return json({ configured, connected: true, checkedAt: new Date().toISOString(), devices: Object.entries(devices).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => mieleDevice(id, d)) });
         } catch (e) { return json({ error: e.message }, 502); }
       }
-      if (path === '/miele/placa') {
+      if (path === '/miele/placa' || path === '/miele/lavavajillas') {
         if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
         const configured = !!(env.MIELE_CLIENT_ID && env.MIELE_CLIENT_SECRET);
         const kv = mieleKV(env);
-        if (!configured || !await kv.get('miele_token')) return json({ configured, connected: false, hob: null });
-        const cached = await kv.get('placa_cache', 'json');
-        if (cached && Date.now() - cached.at < 120000) return json({ configured, connected: true, checkedAt: new Date(cached.at).toISOString(), hob: cached.hob, cached: true });
+        const want = path === '/miele/placa' ? 'placa' : 'lavavajillas';
+        const empty = want === 'placa' ? { hob: null } : { dw: null };
+        if (!configured || !await kv.get('miele_token')) return json({ configured, connected: false, ...empty });
+        const serve = (devices, at, cached) => {
+          const list = Object.entries(devices).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => mieleDevice(id, d));
+          const found = list.find(x => want === 'placa' ? /placa|inducci|hob/i.test([x.type, x.name].filter(Boolean).join(' ')) : /lavavajillas|dishwasher|vajilla/i.test([x.type, x.name].filter(Boolean).join(' ')));
+          const brief = found ? {
+            id: found.id, name: found.name, type: found.type, status: found.status, statusRaw: found.statusRaw, failure: found.failure, info: found.info,
+            ...(want === 'lavavajillas' ? { program: found.program, phase: found.phase, remaining: found.remaining, startIn: found.startIn } : {})
+          } : null;
+          return json({ configured, connected: true, checkedAt: new Date(at).toISOString(), [want === 'placa' ? 'hob' : 'dw']: brief, ...(cached ? { cached: true } : {}) });
+        };
+        const cached = await kv.get('miele_dev_cache', 'json');
+        if (cached && Date.now() - cached.at < 120000) return serve(cached.devices, cached.at, true);
         try {
           const devices = await mieleRequest(env, '/devices?language=es');
           if (!devices || typeof devices !== 'object' || Array.isArray(devices)) throw new Error('Lista de Miele no válida');
-          const hobRaw = Object.entries(devices).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => mieleDevice(id, d)).find(x => /placa|inducci|hob/i.test([x.type, x.name].filter(Boolean).join(' ')));
-          const hob = hobRaw ? { id: hobRaw.id, name: hobRaw.name, type: hobRaw.type, status: hobRaw.status, statusRaw: hobRaw.statusRaw, failure: hobRaw.failure, info: hobRaw.info } : null;
-          await kv.put('placa_cache', JSON.stringify({ at: Date.now(), hob }), { expirationTtl: 600 });
-          return json({ configured, connected: true, checkedAt: new Date().toISOString(), hob });
+          await kv.put('miele_dev_cache', JSON.stringify({ at: Date.now(), devices }), { expirationTtl: 600 });
+          return serve(devices, Date.now(), false);
         } catch (e) {
-          if (cached) return json({ configured, connected: true, checkedAt: new Date(cached.at).toISOString(), hob: cached.hob, cached: true });
+          if (cached) return serve(cached.devices, cached.at, true);
           return json({ error: e.message }, 502);
         }
       }
-      if (path === '/miele/actions' || path === '/miele/action') {
+      if (path === '/hue/connect') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        if (user !== 'antonio') return json({ error: 'solo el administrador puede conectar Hue' }, 403);
+        hueConfig(env);
+        const state = crypto.randomUUID() + crypto.randomUUID();
+        await mieleKV(env).put('hue_oauth:' + state, JSON.stringify({ user, signature: await sign(env, user), created: Date.now() }), { expirationTtl: 600 });
+        return json({ url: new URL('/hue/authorize?state=' + state, HUE_CALLBACK).href });
+      }
+      if (path === '/hue') {
+        if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
+        try { return json(await hueState(env)); }
+        catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/hue/light') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        let body; try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'datos no válidos' }, 400);
+        if (typeof body.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(body.id)) return json({ error: 'luz no válida' }, 400);
+        const change = {};
+        if (typeof body.on === 'boolean') change.on = { on: body.on };
+        if (body.brightness !== undefined) {
+          const b = Math.round(Number(body.brightness));
+          if (!Number.isFinite(b) || b < 1 || b > 100) return json({ error: 'el brillo va de 1 a 100' }, 400);
+          change.dimming = { brightness: b };
+        }
+        if (body.mirek !== undefined) {
+          const m = Math.round(Number(body.mirek));
+          if (!Number.isFinite(m) || m < 100 || m > 1000) return json({ error: 'tono de blanco no válido' }, 400);
+          change.color_temperature = { mirek: m };
+        }
+        if (body.hex !== undefined) { try { change.color = { xy: hueHexXy(body.hex) }; } catch (e) { return json({ error: e.message }, 400); } }
+        if (body.effect !== undefined) {
+          if (typeof body.effect !== 'string' || !/^(none|[a-z_]{2,20})$/.test(body.effect)) return json({ error: 'efecto no válido' }, 400);
+          change.effects = { effect: body.effect };
+        }
+        if (body.alert === true) change.alert = { action: 'breathe' };
+        if (!Object.keys(change).length) return json({ error: 'nada que cambiar' }, 400);
+        try {
+          const bridge = await hueUser(env);
+          await hueRequest(env, 'PUT', '/clip/' + encodeURIComponent(bridge) + '/resource/light/' + body.id, change);
+          await logAct(env, user, hueLabel(body.label) || 'cambió una luz de Hue');
+          return json({ ok: true });
+        } catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/hue/group') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        let body; try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'datos no válidos' }, 400);
+        if (typeof body.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(body.id)) return json({ error: 'habitación no válida' }, 400);
+        const change = {};
+        if (typeof body.on === 'boolean') change.on = { on: body.on };
+        if (body.brightness !== undefined) {
+          const b = Math.round(Number(body.brightness));
+          if (!Number.isFinite(b) || b < 1 || b > 100) return json({ error: 'el brillo va de 1 a 100' }, 400);
+          change.dimming = { brightness: b };
+        }
+        if (!Object.keys(change).length) return json({ error: 'nada que cambiar' }, 400);
+        try {
+          const bridge = await hueUser(env);
+          await hueRequest(env, 'PUT', '/clip/' + encodeURIComponent(bridge) + '/resource/grouped_light/' + body.id, change);
+          await logAct(env, user, hueLabel(body.label) || 'cambió una habitación de Hue');
+          return json({ ok: true });
+        } catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/hue/scene') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        let body; try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'datos no válidos' }, 400);
+        if (typeof body.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(body.id)) return json({ error: 'escena no válida' }, 400);
+        try {
+          const bridge = await hueUser(env);
+          await hueRequest(env, 'PUT', '/clip/' + encodeURIComponent(bridge) + '/resource/scene/' + body.id, { recall: { action: 'active' } });
+          await logAct(env, user, 'activó la escena de Hue «' + (hueLabel(body.name) || body.id.slice(0, 12)) + '»');
+          return json({ ok: true });
+        } catch (e) { return json({ error: e.message }, 502); }
+      }      if (path === '/miele/actions' || path === '/miele/action') {
         if (req.method !== (path === '/miele/actions' ? 'GET' : 'POST')) return json({ error: 'método no permitido' }, 405);
         let body = null;
         if (path === '/miele/action') {

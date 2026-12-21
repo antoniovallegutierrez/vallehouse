@@ -96,6 +96,12 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 #schedForm .chips button.on,#cmForm .chips button.on{background:linear-gradient(135deg,#f97316,#f59e0b);color:#fff}
 .alog{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-size:14px}
 .alog .w{color:#9ca3af;font-size:12px;margin-bottom:2px}
+.alog .w .who{display:inline-block;font-weight:800;font-size:12px;border:1px solid currentColor;border-radius:999px;padding:1px 9px;margin-left:8px;vertical-align:1px}
+.seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(17,24,39,.85);border:1px solid #374151;margin-bottom:14px}
+.seg .segbtn{flex:1;padding:13px 10px;border:0;border-radius:999px;background:transparent;color:#9ca3af;font-weight:700;font-size:15px;transition:background .2s,color .2s}
+.seg .segbtn.on{background:linear-gradient(135deg,#f97316,#f59e0b);color:#fff;box-shadow:0 6px 16px rgba(249,115,22,.35)}
+.seg .segbtn:disabled{opacity:1}
+.seg .segbtn:disabled:not(.on){color:#6b7280}
 .dialwrap{display:flex;flex-direction:column;align-items:center;margin:4px 0 16px}
 #dial{width:min(86vw,340px);touch-action:none;user-select:none;-webkit-user-select:none;filter:drop-shadow(0 18px 40px rgba(0,0,0,.5))}
 .dface{fill:url(#gcool)}
@@ -134,6 +140,17 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .shlight:disabled{opacity:.5;cursor:default}
 .shlight b{display:block;margin:8px 0;overflow-wrap:anywhere}
 .shlight span{font-size:13px;color:#d1d5db}
+.huecard{border:1px solid #374151;border-radius:16px;background:rgba(31,41,55,.7);color:#fff;padding:14px;display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
+.huecard.on{border-color:#f59e0b}
+.huehead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.huename{font-weight:700;overflow-wrap:anywhere}
+.huerow{display:flex;align-items:center;gap:8px;font-size:13px;color:#d1d5db}
+.huerow input[type=range]{flex:1;accent-color:#f59e0b}
+.huerow input[type=color]{width:46px;height:32px;border:1px solid #374151;border-radius:8px;background:transparent;padding:2px}
+.huescenes{display:flex;flex-wrap:wrap;gap:6px}
+.huechip{border:1px solid #4b5563;border-radius:999px;background:transparent;color:#e5e7eb;padding:6px 12px;font-size:13px}
+.huechip:disabled{opacity:.5}
+.huet{margin:18px 0 8px;font-size:17px}
 .shgood{border-left:4px solid #34d399}
 .shwarn{border-left:4px solid #fbbf24}
 .shalarm{border-left:4px solid #f87171;background:rgba(127,29,29,.6)}
@@ -283,6 +300,13 @@ input,select{max-width:100%}
   <div class="alog" id="shState" role="status" aria-live="polite">Buscando aparatos…</div>
   <div id="shLights" class="shgrid"></div>
   <div class="alog note">Estado de Shelly Cloud, actualizado cada minuto mientras estás aquí. Si una luz está sin conexión no se puede cambiar desde aquí.</div>
+  <div id="hueBox" hidden>
+  <h3 class="huet">Philips Hue</h3>
+  <div class="alog" id="hueState" role="status" aria-live="polite">Consultando…</div>
+  <button class="small" id="hueConnect" hidden>Conectar Philips Hue</button>
+  <div id="hueRooms"></div>
+  <div id="hueLights" class="shgrid"></div>
+  </div>
   </section>
   <section id="v_shelly" hidden>
   <h2>Sensores</h2>
@@ -310,7 +334,7 @@ input,select{max-width:100%}
   <section id="v_notifications" hidden>
   <h2>Notificaciones en este móvil</h2>
   <div class="alog" id="pushState" role="status" aria-live="polite">Consultando…</div>
-  <div class="bar"><button id="pushEnable" disabled>Activar notificaciones</button><button id="pushDisable" disabled>Desactivar</button></div>
+  <div class="seg" id="pushSeg" role="group" aria-label="Avisos en este móvil"><button id="pushEnable" class="segbtn" disabled>Activadas</button><button id="pushDisable" class="segbtn" disabled>Desactivadas</button></div>
   <div class="bar"><button id="pushTest" disabled>Enviar aviso de prueba</button></div>
   <div class="alog note">Al activarlas recibirás por defecto el inicio y el fin de todas las programaciones de calefacción y modo continuo, incluidas las ya guardadas, aunque la app esté cerrada. No tienes que modificar los horarios.</div>
   <div class="alog note">En iPhone: iOS 16.4 o posterior, abre la app en Safari → Compartir → Añadir a pantalla de inicio. Después ábrela desde su icono y activa los avisos. En Android usa un navegador compatible, como Chrome. Cada móvil debe activarlos por separado. Necesitan Internet y pueden llegar con retraso; no sustituyen alarmas de seguridad.</div>
@@ -625,9 +649,12 @@ async function homeStatus() {
   (async () => {
     try {
       if (!pushSupported()) return dot('notifications', null);
-      const sub = await (await pushRegistration()).pushManager.getSubscription();
-      if (!sub || Notification.permission !== 'granted') return dot('notifications', 'off');
-      dot('notifications', (await api('/push/status', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) })).active ? 'on' : 'off');
+      const granted = Notification.permission === 'granted';
+      const sub = pushSub || await (await pushRegistration()).pushManager.getSubscription();
+      let active = false;
+      if (sub && granted) active = !!(await api('/push/status', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) })).active;
+      if (!active && granted && !pushOff()) active = await enablePush(false);
+      dot('notifications', active ? 'on' : 'off');
     } catch (e) { if (e.message !== 'login') dot('notifications', null); }
   })();
   (async () => {
@@ -828,7 +855,10 @@ let pushSub = null, pushActive = false, pushBusy = false;
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const pushBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
 const pushB64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const pushOff = () => { try { return localStorage.getItem('vh_push_off') === '1'; } catch { return false; } };
 function renderPush() {
+  $('pushEnable').classList.toggle('on', pushActive);
+  $('pushDisable').classList.toggle('on', !pushActive);
   $('pushEnable').disabled = pushBusy || !pushSupported() || pushActive;
   $('pushDisable').disabled = pushBusy || !pushSub;
   $('pushTest').disabled = pushBusy || !pushActive;
@@ -852,15 +882,16 @@ async function loadPush() {
     pushSub = await (await pushRegistration()).pushManager.getSubscription();
     if (pushSub && Notification.permission === 'granted') pushActive = !!(await api('/push/status', { method: 'POST', body: JSON.stringify({ endpoint: pushSub.endpoint }) })).active;
     $('pushState').textContent = Notification.permission === 'denied' ? 'Los avisos están bloqueados. Permítelos en los ajustes del navegador o del móvil y vuelve a abrir la app.'
-      : pushActive ? 'Activadas: inicio y fin de todas las programaciones.' : 'Desactivadas en este móvil. Pulsa Activar y acepta el permiso.';
+      : pushActive ? 'Activadas: inicio y fin de todas las programaciones.' : 'Desactivadas en este móvil. Pulsa «Activadas» y acepta el permiso.';
   } catch (e) { if (e.message !== 'login') $('pushState').textContent = 'No disponible: ' + e.message; }
   finally { pushBusy = false; renderPush(); }
+  if (!pushActive && !pushOff() && Notification.permission === 'granted') await enablePush(false);
 }
-$('pushEnable').onclick = async () => {
-  if (pushBusy || !pushSupported()) return;
+async function enablePush(ask) {
+  if (pushBusy || !pushSupported()) return false;
   pushBusy = true; renderPush();
   try {
-    const permission = await Notification.requestPermission();
+    const permission = ask ? await Notification.requestPermission() : Notification.permission;
     if (permission !== 'granted') throw new Error('No se ha concedido permiso. Revisa los ajustes de notificaciones de tu móvil.');
     const reg = await pushRegistration();
     pushSub = await reg.pushManager.getSubscription();
@@ -871,10 +902,13 @@ $('pushEnable').onclick = async () => {
       pushSub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushBytes(publicKey) });
     }
     await api('/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: pushSub.toJSON(), publicKey }) });
+    try { localStorage.removeItem('vh_push_off'); } catch {}
     pushActive = true; $('pushState').textContent = 'Activadas: inicio y fin de todas las programaciones. Puedes enviar un aviso de prueba.';
-  } catch (e) { if (e.message !== 'login') $('pushState').textContent = 'No se pudieron activar: ' + e.message; }
+    return true;
+  } catch (e) { if (ask && e.message !== 'login') $('pushState').textContent = 'No se pudieron activar: ' + e.message; return false; }
   finally { pushBusy = false; renderPush(); }
-};
+}
+$('pushEnable').onclick = () => enablePush(true);
 async function removePush() {
   if (!pushSupported() || (!pushSub && Notification.permission !== 'granted')) return;
   const sub = pushSub || await (await pushRegistration()).pushManager.getSubscription();
@@ -885,7 +919,7 @@ async function removePush() {
 $('pushDisable').onclick = async () => {
   if (pushBusy) return;
   pushBusy = true; renderPush();
-  try { await removePush(); $('pushState').textContent = 'Notificaciones desactivadas en este móvil.'; }
+  try { await removePush(); try { localStorage.setItem('vh_push_off', '1'); } catch {} $('pushState').textContent = 'Notificaciones desactivadas en este móvil.'; }
   catch (e) { if (e.message !== 'login') $('pushState').textContent = 'No se pudo confirmar la baja: ' + e.message; }
   finally { pushBusy = false; renderPush(); }
 };
@@ -1019,6 +1053,139 @@ async function switchShelly(d, s) {
   await loadShelly(true);
 }
 
+let hue = null, hueBusy = false;
+const HUE_EFFECTS = { none: 'Ninguno', colorloop: 'Ciclo de color', candle: 'Vela', fire: 'Chimenea', sparkle: 'Destellos', glisten: 'Brillo', opal: 'Ópalo', prism: 'Prisma', sunrise: 'Amanecer' };
+function hueXyHex(l) {
+  if (!l.color) return '#ffaa55';
+  const x = l.color.x, y = Math.max(l.color.y, 0.05), Y = Math.max((l.brightness ?? 100) / 100, 0.25);
+  const X = (Y / y) * x, Z = (Y / y) * (1 - x - y);
+  let r = X * 1.656492 - Y * 0.354851 - Z * 0.255038;
+  let g = -X * 0.707196 + Y * 1.655397 + Z * 0.036152;
+  let b = X * 0.051713 - Y * 0.121364 + Z * 1.01153;
+  const m = Math.max(r, g, b, 1); r /= m; g /= m; b /= m;
+  const gam = c => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  const h = c => ('0' + Math.round(Math.min(1, Math.max(0, gam(c))) * 255).toString(16)).slice(-2);
+  return '#' + h(r) + h(g) + h(b);
+}
+async function loadHue() {
+  const box = $('hueBox'), st = $('hueState'), btn = $('hueConnect');
+  try {
+    const d = await api('/hue');
+    if (!d.configured) { box.hidden = true; hue = null; return; }
+    box.hidden = false; st.hidden = false;
+    if (!d.connected) {
+      hue = null;
+      st.textContent = 'Philips Hue sin conectar. Conéctalo para controlar bombillas, colores y escenas.';
+      btn.hidden = session()?.user !== 'antonio';
+      $('hueRooms').replaceChildren(); $('hueLights').replaceChildren();
+      return;
+    }
+    btn.hidden = true; hue = d; renderHue();
+  } catch (e) { if (e.message !== 'login') { st.hidden = false; st.textContent = 'Hue: ' + e.message; } }
+}
+function renderHue() {
+  const d = hue; if (!d) return;
+  const st = $('hueState');
+  const total = (d.lights || []).length;
+  st.textContent = 'Philips Hue · ' + total + (total === 1 ? ' luz' : ' luces') + ' · actualizado ' + new Date(d.checkedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  const rooms = $('hueRooms'); rooms.replaceChildren();
+  for (const r of d.rooms || []) {
+    const row = document.createElement('div'); row.className = 'huecard' + (r.on ? ' on' : '');
+    const head = document.createElement('div'); head.className = 'huehead';
+    const name = document.createElement('span'); name.className = 'huename'; name.textContent = r.name;
+    const tog = document.createElement('button'); tog.className = 'small'; tog.disabled = hueBusy || !r.grouped;
+    tog.textContent = r.on ? 'Encendidas' : r.on === null ? 'Sin datos' : 'Apagadas';
+    tog.onclick = () => hueDo('/hue/group', { id: r.grouped, on: !r.on, label: (r.on ? 'apagó' : 'encendió') + ' todas las luces de «' + r.name + '»' });
+    head.append(name, tog); row.appendChild(head);
+    if (r.brightness !== null && r.grouped) {
+      const br = document.createElement('label'); br.className = 'huerow';
+      br.append(document.createTextNode('Brillo'));
+      const s = document.createElement('input'); s.type = 'range'; s.min = 1; s.max = 100; s.value = Math.max(1, r.brightness); s.disabled = hueBusy;
+      const val = document.createElement('span'); val.textContent = r.brightness + ' %';
+      s.oninput = () => val.textContent = s.value + ' %';
+      s.onchange = () => hueDo('/hue/group', { id: r.grouped, brightness: Number(s.value), label: 'ajustó el brillo de «' + r.name + '» a ' + s.value + ' %' });
+      br.append(s, val); row.appendChild(br);
+    }
+    const scenes = (d.scenes || []).filter(s => s.group === r.id);
+    if (scenes.length) {
+      const chips = document.createElement('div'); chips.className = 'huescenes';
+      for (const sc of scenes) {
+        const b = document.createElement('button'); b.className = 'huechip'; b.textContent = sc.name; b.disabled = hueBusy;
+        b.onclick = () => hueDo('/hue/scene', { id: sc.id, name: sc.name });
+        chips.appendChild(b);
+      }
+      row.appendChild(chips);
+    }
+    rooms.appendChild(row);
+  }
+  const box = $('hueLights'); box.replaceChildren();
+  for (const l of d.lights || []) box.appendChild(hueCard(l));
+  if (!total && !(d.rooms || []).length) box.innerHTML = '<div class="alog note" style="grid-column:1/-1">El puente no tiene luces todavía.</div>';
+}
+function hueCard(l) {
+  const card = document.createElement('div'); card.className = 'huecard' + (l.on ? ' on' : '');
+  const head = document.createElement('div'); head.className = 'huehead';
+  const name = document.createElement('span'); name.className = 'huename'; name.textContent = l.name;
+  const tog = document.createElement('button'); tog.className = 'small'; tog.textContent = l.on ? 'Encendida' : 'Apagada'; tog.disabled = hueBusy;
+  tog.onclick = () => hueDo('/hue/light', { id: l.id, on: !l.on, label: (l.on ? 'apagó' : 'encendió') + ' la luz «' + l.name + '»' });
+  head.append(name, tog); card.appendChild(head);
+  if (l.brightness !== null) {
+    const row = document.createElement('label'); row.className = 'huerow';
+    row.append(document.createTextNode('Brillo'));
+    const s = document.createElement('input'); s.type = 'range'; s.min = 1; s.max = 100; s.value = Math.max(1, l.brightness); s.disabled = hueBusy;
+    const val = document.createElement('span'); val.textContent = l.brightness + ' %';
+    s.oninput = () => val.textContent = s.value + ' %';
+    s.onchange = () => hueDo('/hue/light', { id: l.id, brightness: Number(s.value), label: 'ajustó el brillo de «' + l.name + '» a ' + s.value + ' %' });
+    row.append(s, val); card.appendChild(row);
+  }
+  if (l.color) {
+    const row = document.createElement('label'); row.className = 'huerow';
+    row.append(document.createTextNode('Color'));
+    const c = document.createElement('input'); c.type = 'color'; c.value = hueXyHex(l); c.disabled = hueBusy;
+    c.onchange = () => hueDo('/hue/light', { id: l.id, hex: c.value, label: 'cambió el color de «' + l.name + '»' });
+    row.appendChild(c); card.appendChild(row);
+  }
+  if (l.ct) {
+    const row = document.createElement('label'); row.className = 'huerow';
+    row.append(document.createTextNode('Blanco cálido ↔ frío'));
+    const s = document.createElement('input'); s.type = 'range'; s.min = l.ct.min; s.max = l.ct.max; s.value = l.ct.mirek || l.ct.min; s.disabled = hueBusy || l.ct.mirek === null;
+    s.onchange = () => hueDo('/hue/light', { id: l.id, mirek: Number(s.value), label: 'ajustó el blanco de «' + l.name + '»' });
+    row.appendChild(s); card.appendChild(row);
+  }
+  if (l.effects.length) {
+    const row = document.createElement('label'); row.className = 'huerow';
+    row.append(document.createTextNode('Efecto'));
+    const sel = document.createElement('select');
+    const opts = [...new Set(['none', ...l.effects])];
+    for (const e of opts) { const o = document.createElement('option'); o.value = e; o.textContent = HUE_EFFECTS[e] || e; if (e === (l.effect || 'none')) o.selected = true; sel.appendChild(o); }
+    sel.disabled = hueBusy;
+    sel.onchange = () => hueDo('/hue/light', { id: l.id, effect: sel.value, label: 'puso el efecto «' + (HUE_EFFECTS[sel.value] || sel.value) + '» en «' + l.name + '»' });
+    row.appendChild(sel); card.appendChild(row);
+  }
+  return card;
+}
+async function hueDo(path, body) {
+  if (hueBusy) return;
+  hueBusy = true; renderHue();
+  try {
+    await api(path, { method: 'POST', body: JSON.stringify(body) });
+    status('Hecho');
+    setTimeout(() => { loadHue(); }, 1200);
+  } catch (e) { if (e.message !== 'login') status('Hue: ' + e.message, true); }
+  finally { hueBusy = false; if (hue) renderHue(); }
+}
+$('hueConnect').onclick = async () => {
+  if (hueBusy || session()?.user !== 'antonio') return;
+  if (!confirm('¿Conectar Philips Hue? Se abrirá la página oficial de Philips para autorizar el acceso.')) return;
+  hueBusy = true;
+  try {
+    const data = await api('/hue/connect', { method: 'POST', body: '{}' });
+    const target = new URL(data.url);
+    if (target.origin !== new URL(API).origin || target.pathname !== '/hue/authorize') throw new Error('Dirección de conexión no válida');
+    location.assign(target.href);
+  } catch (e) { if (e.message !== 'login') status('No se pudo iniciar la conexión: ' + e.message, true); }
+  finally { hueBusy = false; }
+};
 let mieleDevices = [], mieleLoading = false, mieleBusy = false, mieleStale = true, mieleConnected = false;
 const mieleIsHob = d => /placa|inducci|hob/i.test([d.type, d.name].filter(Boolean).join(' '));
 function renderMiele() {
@@ -1034,13 +1201,15 @@ function renderMiele() {
     const state = document.createElement('div'); state.textContent = d.status;
     const model = document.createElement('div'); model.className = 'note'; model.textContent = [d.type, d.model].filter(Boolean).join(' · ');
     const fmt = mins => Math.floor(mins / 60) + ' h ' + mins % 60 + ' min';
-    const program = document.createElement('div'); program.textContent = [d.program, d.phase, d.remaining !== null ? 'Restante: ' + fmt(d.remaining) : '', d.elapsed ? 'Transcurrido: ' + fmt(d.elapsed) : '', ...(d.extras || [])].filter(Boolean).join(' · ');
+    const program = document.createElement('div'); program.textContent = [d.program, d.phase, d.startIn ? 'Empieza en ' + fmt(d.startIn) : '', d.remaining !== null ? 'Restante: ' + fmt(d.remaining) : '', d.elapsed ? 'Transcurrido: ' + fmt(d.elapsed) : '', ...(d.extras || [])].filter(Boolean).join(' · ');
     const temperatures = document.createElement('div');
     const unit = u => u === 'Celsius' ? ' °C' : u === 'Fahrenheit' ? ' °F' : u ? ' ' + u : '';
     const parts = (d.temperatures || []).map(t => t.value.toLocaleString('es-ES') + unit(t.unit));
     const goals = (d.targets || []).map(t => t.value.toLocaleString('es-ES') + unit(t.unit) + ((d.targets || []).length > 1 && t.zone !== null ? ' (zona ' + t.zone + ')' : ''));
     temperatures.textContent = parts.join(' · ') + (goals.length ? (parts.length ? ' · ' : '') + 'Objetivo: ' + goals.join(' · ') : '');
     const alert = document.createElement('div'); alert.className = d.door || d.failure ? 'alog shalarm' : 'note'; alert.textContent = d.door ? 'Puerta abierta' : d.failure ? 'Miele indica una avería. Revisa el aparato.' : d.info ? 'El aparato indica un aviso. Revísalo en Miele.' : '';
+    const remote = document.createElement('div'); remote.className = 'note';
+    remote.textContent = d.remote && (d.remote.full === false || d.remote.mobileStart === false) ? 'MobileStart desactivado en el aparato: actívalo para poder controlarlo.' : d.remote && d.remote.smartGrid ? 'SmartGrid activo: la red eléctrica gestiona este aparato.' : '';
     const controls = document.createElement('div'); controls.className = 'bar'; controls.style.flexWrap = 'wrap';
     const button = document.createElement('button'); button.className = 'small'; button.textContent = 'Ver controles'; button.disabled = busy || mieleStale;
     button.onclick = async () => {
@@ -1088,7 +1257,7 @@ function renderMiele() {
         if (e.message !== 'login' && controls.isConnected) { button.textContent = 'Reintentar consulta'; status('No se pudieron consultar los controles: ' + e.message, true); button.disabled = false; }
       }
     };
-    controls.appendChild(button); card.append(title, model, state, program, temperatures, alert, controls);
+    controls.appendChild(button); card.append(title, model, state, program, temperatures, alert, remote, controls);
     (mieleIsHob(d) ? plBox : box).appendChild(card);
   }
   if (mieleDevices.length && !plBox.childElementCount) plBox.innerHTML = '<div class="alog note">No se encontró la placa entre tus aparatos Miele.</div>';
@@ -1212,7 +1381,7 @@ async function loadHistory() {
       const f = new Date(e.ts).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
       const w = document.createElement('div'); w.className = 'w';
       const when = document.createElement('span'); when.textContent = f; w.appendChild(when);
-      if (e.who) { const who = document.createElement('span'); who.textContent = ' · ' + e.who; who.style.color = auditColor(e.who); who.style.fontWeight = '600'; w.appendChild(who); }
+      if (e.who) { const who = document.createElement('span'); who.className = 'who'; who.textContent = e.who; who.style.color = auditColor(e.who); w.appendChild(who); }
       const a = document.createElement('div'); a.textContent = e.text;
       div.append(w, a); box.appendChild(div);
     }
@@ -1410,7 +1579,7 @@ function renderAudit() {
     const f = new Date(e.ts).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     const w = document.createElement('div'); w.className = 'w';
     const when = document.createElement('span'); when.textContent = f; w.appendChild(when);
-    if (e.user) { const who = document.createElement('span'); who.textContent = ' · ' + e.user; who.style.color = auditColor(e.user); who.style.fontWeight = '600'; w.appendChild(who); }
+    if (e.user) { const who = document.createElement('span'); who.className = 'who'; who.textContent = e.user; who.style.color = auditColor(e.user); w.appendChild(who); }
     const a = document.createElement('div'); a.textContent = e.action;
     div.append(w, a); box.appendChild(div);
   }
@@ -1480,6 +1649,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'switchbot' || c.dataset.v === 'awning') loadBots();
   if (c.dataset.v === 'shelly' || c.dataset.v === 'lights') loadShelly();
+  if (c.dataset.v === 'lights') loadHue();
   if (c.dataset.v === 'notifications') loadPush();
   if (c.dataset.v === 'freezer') loadFreezer(true);
   if (c.dataset.v === 'miele' || c.dataset.v === 'placa') loadMiele();
@@ -1493,13 +1663,14 @@ $('logout').onclick = async () => {
   localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('fzCard').textContent = '—'; $('sbList').replaceChildren(); $('awList').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
   mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren();
 };
-$('refresh').onclick = () => view === 'miele' || view === 'placa' ? loadMiele() : view === 'freezer' ? loadFreezer(true) : view === 'shelly' || view === 'lights' ? loadShelly(true) : refresh();
+$('refresh').onclick = () => { if (view === 'miele' || view === 'placa') loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 function refreshVisible() {
   if (document.hidden || !session()) return;
   if (creds() && view === 'heating') refresh();
-  else if (view === 'shelly' || view === 'lights') loadShelly(true);
+  else if (view === 'lights') { loadShelly(true); loadHue(); }
+  else if (view === 'shelly') loadShelly(true);
   else if (view === 'notifications') loadPush();
   else if (view === 'home') homeStatus();
   else if (view === 'freezer') loadFreezer();
@@ -1527,6 +1698,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('online', refreshVisible);
 setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
 setInterval(() => { if ((view === 'shelly' || view === 'lights') && !document.hidden && session() && !$('shSensors').querySelector('form')) loadShelly(true); }, 60000);
+setInterval(() => { if (view === 'lights' && !document.hidden && session() && !hueBusy) loadHue(); }, 60000);
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
