@@ -137,6 +137,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .shgood{border-left:4px solid #34d399}
 .shwarn{border-left:4px solid #fbbf24}
 .shalarm{border-left:4px solid #f87171;background:rgba(127,29,29,.6)}
+#placaBanner .placaBig{font-size:24px;font-weight:800;letter-spacing:-.5px}
 #shState,#snState{margin-bottom:16px}
 .sndev{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:12px 14px;margin-bottom:12px}
 .snroom h3{margin:24px 0 12px;color:#93c5fd;overflow-wrap:anywhere}
@@ -169,6 +170,7 @@ input,select{max-width:100%}
 </form>
 <div id="main" hidden>
   <section id="v_home">
+  <div class="alog" id="placaBanner" hidden></div>
   <h2>Módulos</h2>
   <div class="cards">
     <button class="card" data-v="freezer"><div class="ic">🧊</div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
@@ -618,6 +620,43 @@ async function homeStatus() {
       dot('notifications', (await api('/push/status', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) })).active ? 'on' : 'off');
     } catch (e) { if (e.message !== 'login') dot('notifications', null); }
   })();
+  (async () => {
+    try { await placaStatus(); }
+    catch (e) { if (e.message !== 'login' && current()) $('placaBanner').hidden = true; }
+  })();
+}
+function placaOn(hob) {
+  if (Number.isInteger(hob.statusRaw)) {
+    if (hob.statusRaw === 5) return true;
+    if ([1, 2, 7, 148].includes(hob.statusRaw)) return false;
+    return null;
+  }
+  const t = (hob.status || '').toLowerCase();
+  if (/en uso|encendid|paus/.test(t)) return true;
+  if (/apagad|espera|fin|sin conex|no conect/.test(t)) return false;
+  return null;
+}
+async function placaStatus() {
+  const el = $('placaBanner');
+  const s = session(); if (!s) return;
+  const { r, d } = await apiFetch('/miele/placa', { headers: { authorization: 'Bearer ' + s.token } });
+  if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); showLogin(); throw new Error('login'); }
+  if (!r.ok || d.error) throw new Error(d.error || r.status);
+  const hob = d.connected ? d.hob : null;
+  if (!hob) { el.hidden = true; return; }
+  const on = placaOn(hob);
+  el.hidden = false;
+  el.className = on === true ? 'alog shalarm' : 'alog';
+  el.replaceChildren();
+  if (on === true) {
+    const big = document.createElement('div'); big.className = 'placaBig'; big.textContent = '⚠ PLACA ENCENDIDA';
+    const sub = document.createElement('div'); sub.textContent = [hob.name, hob.status].filter(Boolean).join(' · ');
+    el.append(big, sub);
+  } else if (on === false) {
+    el.textContent = 'Placa apagada';
+  } else {
+    el.textContent = 'Placa: estado no disponible (' + (hob.status || 'sin estado') + ')';
+  }
 }
 function showLogin() { $('login').hidden = false; $('main').hidden = true; $('back').hidden = true; $('refresh').hidden = true; }
 function showMain() {
@@ -1401,9 +1440,22 @@ function refreshVisible() {
   else if (view === 'switchbot' || view === 'awning') loadBots();
   else if (view === 'miele') loadMiele();
 }
+let appHash = null;
+async function checkAppVersion() {
+  try {
+    const r = await fetch('./index.html', { cache: 'no-cache' });
+    if (!r.ok) return 'error';
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(await r.text()));
+    const h = [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
+    if (appHash === null) { appHash = h; return 'init'; }
+    if (h === appHash) return 'same';
+    location.reload();
+    return 'reload';
+  } catch { return 'error'; }
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (sock) sock.close(); sock = null; }
-  else refreshVisible();
+  else { refreshVisible(); checkAppVersion(); }
 });
 window.addEventListener('online', refreshVisible);
 setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
@@ -1413,6 +1465,7 @@ setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loa
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
 setInterval(() => { if (view === 'miele' && !document.hidden && session()) loadMiele(); }, 60000);
 creds() && session() ? showMain() : showLogin();
+checkAppVersion();
 if (creds() && session()) {
   const target = new URLSearchParams(location.search).get('v');
   if (target === 'heating') { showView(target); refresh(); loadSched(); }

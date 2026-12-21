@@ -536,6 +536,7 @@ function mieleDevice(id, d) {
     id, name: text(ident.deviceName) || text(ident.type?.value_localized) || 'Aparato Miele',
     type: text(ident.type?.value_localized), model: text(ident.deviceIdentLabel?.techType),
     status: text(state.status?.value_localized) || 'Sin estado disponible',
+    statusRaw: Number.isInteger(state.status?.value_raw) ? state.status.value_raw : null,
     program: text(state.ProgramID?.value_localized), phase: text(state.programPhase?.value_localized),
     remaining: remaining > 0 ? remaining : null, elapsed: elapsed > 0 ? elapsed : null, extras,
     failure: state.signalFailure === true, info: state.signalInfo === true,
@@ -704,6 +705,25 @@ export default {
           if (!devices || typeof devices !== 'object' || Array.isArray(devices)) throw new Error('Lista de Miele no válida');
           return json({ configured, connected: true, checkedAt: new Date().toISOString(), devices: Object.entries(devices).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => mieleDevice(id, d)) });
         } catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/miele/placa') {
+        if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
+        const configured = !!(env.MIELE_CLIENT_ID && env.MIELE_CLIENT_SECRET);
+        const kv = mieleKV(env);
+        if (!configured || !await kv.get('miele_token')) return json({ configured, connected: false, hob: null });
+        const cached = await kv.get('placa_cache', 'json');
+        if (cached && Date.now() - cached.at < 120000) return json({ configured, connected: true, checkedAt: new Date(cached.at).toISOString(), hob: cached.hob, cached: true });
+        try {
+          const devices = await mieleRequest(env, '/devices?language=es');
+          if (!devices || typeof devices !== 'object' || Array.isArray(devices)) throw new Error('Lista de Miele no válida');
+          const hobRaw = Object.entries(devices).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => mieleDevice(id, d)).find(x => /placa|inducci|hob/i.test([x.type, x.name].filter(Boolean).join(' ')));
+          const hob = hobRaw ? { id: hobRaw.id, name: hobRaw.name, type: hobRaw.type, status: hobRaw.status, statusRaw: hobRaw.statusRaw, failure: hobRaw.failure, info: hobRaw.info } : null;
+          await kv.put('placa_cache', JSON.stringify({ at: Date.now(), hob }), { expirationTtl: 600 });
+          return json({ configured, connected: true, checkedAt: new Date().toISOString(), hob });
+        } catch (e) {
+          if (cached) return json({ configured, connected: true, checkedAt: new Date(cached.at).toISOString(), hob: cached.hob, cached: true });
+          return json({ error: e.message }, 502);
+        }
       }
       if (path === '/miele/actions' || path === '/miele/action') {
         if (req.method !== (path === '/miele/actions' ? 'GET' : 'POST')) return json({ error: 'método no permitido' }, 405);
