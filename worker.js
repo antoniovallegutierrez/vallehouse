@@ -1293,7 +1293,29 @@ export default {
         const g = await fetch(`https://api.nuki.io/smartlock/${op.smartlockId}/log?limit=15`, { headers: h });
         if (!g.ok) return json({ error: 'Nuki ' + g.status }, 502);
         const ACT = { 1: 'Ring to Open activado', 2: 'Ring to Open desactivado', 3: 'Apertura del portal', 6: 'Modo continuo activado', 7: 'Modo continuo desactivado', 224: 'Llamada al timbre', 240: 'Puerta abierta', 241: 'Puerta cerrada', 243: 'Actualización de firmware', 252: 'Inicialización', 253: 'Calibración', 254: 'Registro activado', 255: 'Registro desactivado' };
-        const entries = (await g.json()).map(e => ({ ts: e.date, who: e.name || '', text: ACT[e.action] || ('Acción ' + e.action) }));
+        const audit = env.AUDIT && typeof env.AUDIT.get === 'function' ? JSON.parse(await env.AUDIT.get('log') || '[]') : [];
+        const kindOf = a => /abrió el portal/.test(a) ? 3 : /desactivó el modo continuo/.test(a) ? 7 : /activó el modo continuo/.test(a) ? 6 : 0;
+        const used = new Set();
+        // Nuki records app actions under the account owner; the audit log knows which app user (or schedule) did them.
+        const appUser = e => {
+          const t = Date.parse(e.date);
+          if (![3, 6, 7].includes(e.action) || !Number.isFinite(t)) return '';
+          let best = -1, gap = 120001;
+          audit.forEach((a, i) => {
+            if (used.has(i) || kindOf(a.action) !== e.action) return;
+            const d = Math.abs(Date.parse(a.ts) - t);
+            if (d < gap) { gap = d; best = i; }
+          });
+          if (best < 0) return '';
+          used.add(best);
+          return audit[best].user === 'robot' ? 'Horario' : audit[best].user;
+        };
+        const VIA = { 0: 'sistema', 1: 'manual', 2: 'botón del aparato', 3: 'automático', 4: 'web', 5: 'app de Nuki', 6: 'cierre automático', 7: 'accesorio', 255: 'teclado' };
+        const entries = (await g.json()).map(e => {
+          const mine = appUser(e);
+          const via = mine ? 'app Valle\'s House' : VIA[e.trigger];
+          return { ts: e.date, who: mine || e.name || '', text: (ACT[e.action] || ('Acción ' + e.action)) + (via ? ' · ' + via : '') };
+        });
         return json({ entries });
       }
       if (path === '/heating/fix') {
