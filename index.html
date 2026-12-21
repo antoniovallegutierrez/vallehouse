@@ -61,20 +61,8 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .card{background:rgba(31,41,55,.65);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.06);border-radius:20px;padding:22px 16px;color:#fff;text-align:left;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .card:active{transform:scale(.96)}
 .card:disabled{opacity:.35}
-.card .ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(145deg,var(--c1,#64748b),var(--c2,#334155));box-shadow:0 8px 18px -8px var(--c1,#000),inset 0 1px 0 rgba(255,255,255,.28)}
-.card .ic svg{width:28px;height:28px;fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
-.card[data-v=freezer]{--c1:#38bdf8;--c2:#1d4ed8}
-.card[data-v=placa]{--c1:#fb7185;--c2:#be123c}
-.card[data-v=heating]{--c1:#fb923c;--c2:#c2410c}
-.card[data-v=portal]{--c1:#a78bfa;--c2:#6d28d9}
-.card[data-v=switchbot]{--c1:#22d3ee;--c2:#0e7490}
-.card[data-v=lights]{--c1:#facc15;--c2:#ca8a04}
-.card[data-v=shelly]{--c1:#34d399;--c2:#047857}
-.card[data-v=awning]{--c1:#f472b6;--c2:#be185d}
-.card[data-v=miele]{--c1:#94a3b8;--c2:#475569}
-.card[data-v=lavavajillas]{--c1:#60a5fa;--c2:#1e40af}
-.card[data-v=notifications]{--c1:#f87171;--c2:#b91c1c}
-.card[data-v=admin],.card[data-v=audit]{--c1:#9ca3af;--c2:#374151}
+.card .ic{line-height:1}
+.card .ic img{width:48px;height:48px;display:block;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}
 .card .t{font-weight:700;font-size:16px;margin-top:10px}
 .card .d{font-size:13px;color:#9ca3af;margin-top:3px}
 .card{position:relative}
@@ -193,21 +181,6 @@ input,select{max-width:100%}
 .card .fzcard{font-size:30px;font-weight:800;margin-top:6px;color:#93c5fd;letter-spacing:-1px;white-space:nowrap}
 </style></head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<symbol id="i-freezer" viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M9 3.5l3 2 3-2M9 20.5l3-2 3 2M3.6 10.5l2.6-2-.4-3.2M20.4 13.5l-2.6 2 .4 3.2M3.6 13.5l2.6 2-.4 3.2M20.4 10.5l-2.6-2 .4-3.2"/></symbol>
-<symbol id="i-placa" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="2.6"/><circle cx="15.5" cy="8.5" r="2"/><circle cx="8.5" cy="15.5" r="2"/><circle cx="15.5" cy="15.5" r="2.6"/></symbol>
-<symbol id="i-heating" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="11" rx="2"/><path d="M7.5 8v11M12 8v11M16.5 8v11M5 21v-2M19 21v-2M8 2c-1 1.4 1 2 0 3.6M12 2c-1 1.4 1 2 0 3.6M16 2c-1 1.4 1 2 0 3.6"/></symbol>
-<symbol id="i-portal" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><circle cx="12" cy="8" r="2.5"/><path d="M9.5 14h5M9.5 17.5h5"/></symbol>
-<symbol id="i-ac" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="8" rx="2"/><path d="M6 9h12M7.5 15c0 1.5-1 2.2-1 4M12 15v4.5M16.5 15c0 1.5 1 2.2 1 4"/></symbol>
-<symbol id="i-lights" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></symbol>
-<symbol id="i-sensors" viewBox="0 0 24 24"><path d="M8 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0zM10 10v6.5M16 8a4 4 0 0 1 0 6M18.5 5.5a7.5 7.5 0 0 1 0 11"/></symbol>
-<symbol id="i-awning" viewBox="0 0 24 24"><path d="M3 4h18M4.5 4L3 10.5h18L19.5 4M3 10.5c1.1 1.4 3.4 1.4 4.5 0 1.1 1.4 3.4 1.4 4.5 0 1.1 1.4 3.4 1.4 4.5 0 1.1 1.4 3.4 1.4 4.5 0M9 4l-1 6.5M15 4l1 6.5M5 13v8M19 13v8M2 21h20"/></symbol>
-<symbol id="i-washer" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2.5"/><path d="M4 6.5h16M7 4.3h.01M10 4.3h.01"/><circle cx="12" cy="14" r="4.8"/><path d="M9.3 14.6c.9.8 1.8.8 2.7 0s1.8-.8 2.7 0"/></symbol>
-<symbol id="i-dishwasher" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2.5"/><path d="M4 6.5h16M7 4.3h4M15.5 4.3h1.5M6.5 18.5h11"/><ellipse cx="9" cy="14" rx="1.3" ry="3.4"/><ellipse cx="12" cy="13.6" rx="1.3" ry="3.9"/><ellipse cx="15" cy="14" rx="1.3" ry="3.4"/></symbol>
-<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21a2 2 0 0 0 4 0"/></symbol>
-<symbol id="i-admin" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
-<symbol id="i-audit" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 2h6v4H9zM9 11h6M9 15h6M9 19h3"/></symbol>
-</defs></svg>
 <h1><img src="icon.png?v=2" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
 <div id="status"></div>
 <form id="login" hidden>
@@ -220,24 +193,24 @@ input,select{max-width:100%}
   <section id="v_home">
   <h2>Módulos</h2>
   <div class="cards">
-    <button class="card" data-v="freezer"><div class="ic"><svg aria-hidden="true"><use href="#i-freezer"/></svg></div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
-    <button class="card" data-v="placa"><div class="ic"><svg aria-hidden="true"><use href="#i-placa"/></svg></div><div class="t">Placa</div><div class="placaState" id="placaState">—</div></button>
-    <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-heating"/></svg></div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
-    <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-portal"/></svg></div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
-    <button class="card" data-v="switchbot"><div class="ic"><svg aria-hidden="true"><use href="#i-ac"/></svg></div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
-    <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-lights"/></svg></div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
-    <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-sensors"/></svg></div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
-    <button class="card" data-v="awning"><div class="ic"><svg aria-hidden="true"><use href="#i-awning"/></svg></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
-    <button class="card" data-v="miele"><div class="ic"><svg aria-hidden="true"><use href="#i-washer"/></svg></div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
-    <button class="card" data-v="lavavajillas"><div class="ic"><svg aria-hidden="true"><use href="#i-dishwasher"/></svg></div><div class="t">Lavavajillas</div><div class="d" id="dwCard">Estado y controles</div></button>
-    <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-bell"/></svg></div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
-    <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic"><svg aria-hidden="true"><use href="#i-admin"/></svg></div><div class="t">Admin</div><div class="d">Administración</div></button>
+    <button class="card" data-v="freezer"><div class="ic"><img src="icons/congelador.png" alt=""></div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
+    <button class="card" data-v="placa"><div class="ic"><img src="icons/placa.png" alt=""></div><div class="t">Placa</div><div class="placaState" id="placaState">—</div></button>
+    <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic"><img src="icons/calefaccion.png" alt=""></div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
+    <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic"><img src="icons/telefonillo.png" alt=""></div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
+    <button class="card" data-v="switchbot"><div class="ic"><img src="icons/aire.png" alt=""></div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
+    <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic"><img src="icons/luces.png" alt=""></div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
+    <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><img src="icons/sensores.png" alt=""></div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
+    <button class="card" data-v="awning"><div class="ic"><img src="icons/toldo.png" alt=""></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
+    <button class="card" data-v="miele"><div class="ic"><img src="icons/lavadora.png" alt=""></div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
+    <button class="card" data-v="lavavajillas"><div class="ic"><img src="icons/lavavajillas.png" alt=""></div><div class="t">Lavavajillas</div><div class="d" id="dwCard">Estado y controles</div></button>
+    <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic"><img src="icons/notificaciones.png" alt=""></div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
+    <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic"><img src="icons/admin.png" alt=""></div><div class="t">Admin</div><div class="d">Administración</div></button>
   </div>
   </section>
   <section id="v_admin" hidden>
   <h2>Admin</h2>
   <div class="cards">
-    <button class="card" data-v="audit"><div class="ic"><svg aria-hidden="true"><use href="#i-audit"/></svg></div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
+    <button class="card" data-v="audit"><div class="ic"><img src="icons/auditoria.png" alt=""></div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
   </div>
   </section>
   <section id="v_heating" hidden>
