@@ -176,14 +176,14 @@ input,select{max-width:100%}
   <h2>Módulos</h2>
   <div class="cards">
     <button class="card" data-v="freezer"><div class="ic">🧊</div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
-    <button class="card" data-v="miele"><div class="ic">🍳</div><div class="t">Placa</div><div class="placaState" id="placaState">—</div></button>
+    <button class="card" data-v="placa"><div class="ic">🍳</div><div class="t">Placa</div><div class="placaState" id="placaState">—</div></button>
     <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
     <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic">🔔</div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
     <button class="card" data-v="switchbot"><div class="ic">🌬️</div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic">💡</div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic">🌡️</div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
     <button class="card" data-v="awning"><div class="ic">⛱️</div><div class="t">Toldo</div><div class="d">Pulsar el botón del toldo</div></button>
-    <button class="card" data-v="miele"><div class="ic">🧺</div><div class="t">Miele</div><div class="d">Aparatos y programas</div></button>
+    <button class="card" data-v="miele"><div class="ic">🧺</div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
     <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic">📣</div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
     <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic">⚙️</div><div class="t">Admin</div><div class="d">Administración</div></button>
   </div>
@@ -294,12 +294,18 @@ input,select{max-width:100%}
   <div class="alog note">Sensores agrupados por las salas de Shelly Cloud. Los cambios de sala pueden tardar hasta 10 minutos en aparecer. El lápiz permite poner un nombre propio, compartido en esta app, sin cambiarlo en Shelly. Estado de Shelly Cloud, actualizado cada minuto mientras estás aquí. Los sensores a pilas pueden mostrar su última lectura o estar dormidos. No sustituye las alarmas del aparato ni de Shelly.</div>
   </section>
   <section id="v_miele" hidden>
-  <h2>Miele</h2>
+  <h2>Lavadora/secadora</h2>
   <div class="alog" id="mlState" role="status" aria-live="polite">Consultando…</div>
   <button class="small" id="mlConnect" hidden>Conectar o reconectar Miele</button>
   <div class="alog note" id="mlConnectNote" hidden>Conecta tu cuenta en la página oficial de Miele. Los aparatos autorizados y sus controles estarán disponibles para los usuarios de esta app.</div>
   <div id="mlDevices"></div>
   <div class="alog note">Estado consultado al abrir, al volver a la app, al recuperar Internet y cada minuto mientras estás aquí. No es una medición en directo. «Ver controles» consulta las acciones disponibles en ese momento. Cada orden pide confirmación; algunas requieren activar MobileStart o MobileControl en el aparato. No todas las funciones de la app de Miele están disponibles en su API. Comprueba el aparato antes de iniciarlo a distancia.</div>
+  </section>
+  <section id="v_placa" hidden>
+  <h2>Placa</h2>
+  <div class="alog" id="plState" role="status" aria-live="polite">Consultando…</div>
+  <div id="plDevices"></div>
+  <div class="alog note">Estado consultado al abrir, al volver a la app, al recuperar Internet y cada minuto mientras estás aquí. «Ver controles» consulta las acciones disponibles en ese momento. Cada orden pide confirmación.</div>
   </section>
   <section id="v_notifications" hidden>
   <h2>Notificaciones en este móvil</h2>
@@ -563,6 +569,7 @@ function showView(v) {
   $('v_notifications').hidden = v !== 'notifications';
   $('v_freezer').hidden = v !== 'freezer';
   $('v_miele').hidden = v !== 'miele';
+  $('v_placa').hidden = v !== 'placa';
   $('back').hidden = v === 'home';
   $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele'].includes(v);
   $('refresh').disabled = v === 'miele' ? mieleLoading || mieleBusy : v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
@@ -1012,13 +1019,15 @@ async function switchShelly(d, s) {
   await loadShelly(true);
 }
 
-let mieleDevices = [], mieleLoading = false, mieleBusy = false, mieleStale = true;
+let mieleDevices = [], mieleLoading = false, mieleBusy = false, mieleStale = true, mieleConnected = false;
+const mieleIsHob = d => /placa|inducci|hob/i.test([d.type, d.name].filter(Boolean).join(' '));
 function renderMiele() {
   const box = $('mlDevices'); box.replaceChildren();
+  const plBox = $('plDevices'); plBox.replaceChildren();
   const busy = mieleLoading || mieleBusy;
-  $('mlConnect').hidden = $('mlConnectNote').hidden = session()?.user !== 'antonio';
+  $('mlConnect').hidden = $('mlConnectNote').hidden = session()?.user !== 'antonio' || mieleConnected;
   $('mlConnect').disabled = busy;
-  if (view === 'miele') $('refresh').disabled = busy;
+  if (view === 'miele' || view === 'placa') $('refresh').disabled = busy;
   for (const d of mieleDevices) {
     const card = document.createElement('div'); card.className = 'sndev';
     const title = document.createElement('h3'); title.textContent = d.name;
@@ -1079,22 +1088,26 @@ function renderMiele() {
         if (e.message !== 'login' && controls.isConnected) { button.textContent = 'Reintentar consulta'; status('No se pudieron consultar los controles: ' + e.message, true); button.disabled = false; }
       }
     };
-    controls.appendChild(button); card.append(title, model, state, program, temperatures, alert, controls); box.appendChild(card);
+    controls.appendChild(button); card.append(title, model, state, program, temperatures, alert, controls);
+    (mieleIsHob(d) ? plBox : box).appendChild(card);
   }
+  if (mieleDevices.length && !plBox.childElementCount) plBox.innerHTML = '<div class="alog note">No se encontró la placa entre tus aparatos Miele.</div>';
+  if (mieleDevices.length && !box.childElementCount) box.innerHTML = '<div class="alog note">La placa tiene su propio módulo en el inicio.</div>';
 }
+const mlStatus = m => { $('mlState').textContent = m; $('plState').textContent = m; };
 async function loadMiele() {
   if (mieleLoading || mieleBusy || !session()) return;
-  mieleLoading = true; renderMiele(); $('mlState').textContent = 'Consultando Miele…';
+  mieleLoading = true; renderMiele(); mlStatus('Consultando Miele…');
   try {
     const data = await api('/miele');
-    mieleDevices = data.devices || []; mieleStale = false;
-    $('mlState').textContent = !data.configured ? 'Faltan los secretos de Miele en Cloudflare.'
-      : !data.connected ? 'Cuenta sin conectar. Entra como antonio y pulsa Conectar Miele.'
+    mieleDevices = data.devices || []; mieleStale = false; mieleConnected = !!data.connected;
+    mlStatus(!data.configured ? 'Faltan los secretos de Miele en Cloudflare.'
+      : !data.connected ? 'Cuenta sin conectar. Antonio puede conectarla desde el módulo Lavadora/secadora.'
       : !mieleDevices.length ? 'No hay aparatos autorizados. Revisa tu cuenta y los permisos concedidos en Miele.'
-      : 'Consultado ' + new Date(data.checkedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+      : 'Consultado ' + new Date(data.checkedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }));
   } catch (e) {
     mieleStale = true;
-    if (e.message !== 'login') $('mlState').textContent = 'No disponible: ' + e.message + (mieleDevices.length ? '. Se muestran datos anteriores; los controles están desactivados.' : '');
+    if (e.message !== 'login') mlStatus('No disponible: ' + e.message + (mieleDevices.length ? '. Se muestran datos anteriores; los controles están desactivados.' : ''));
   } finally { mieleLoading = false; renderMiele(); }
 }
 async function sendMiele(device, action) {
@@ -1469,7 +1482,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'shelly' || c.dataset.v === 'lights') loadShelly();
   if (c.dataset.v === 'notifications') loadPush();
   if (c.dataset.v === 'freezer') loadFreezer(true);
-  if (c.dataset.v === 'miele') loadMiele();
+  if (c.dataset.v === 'miele' || c.dataset.v === 'placa') loadMiele();
 };
 $('back').onclick = () => { showView('home'); status(''); homeStatus(); };
 $('logout').onclick = async () => {
@@ -1480,7 +1493,7 @@ $('logout').onclick = async () => {
   localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('fzCard').textContent = '—'; $('sbList').replaceChildren(); $('awList').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
   mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren();
 };
-$('refresh').onclick = () => view === 'miele' ? loadMiele() : view === 'freezer' ? loadFreezer(true) : view === 'shelly' || view === 'lights' ? loadShelly(true) : refresh();
+$('refresh').onclick = () => view === 'miele' || view === 'placa' ? loadMiele() : view === 'freezer' ? loadFreezer(true) : view === 'shelly' || view === 'lights' ? loadShelly(true) : refresh();
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 function refreshVisible() {
@@ -1492,7 +1505,7 @@ function refreshVisible() {
   else if (view === 'freezer') loadFreezer();
   else if (view === 'portal') { loadCm(); loadHistory(); }
   else if (view === 'switchbot' || view === 'awning') loadBots();
-  else if (view === 'miele') loadMiele();
+  else if (view === 'miele' || view === 'placa') loadMiele();
 }
 let appHash = null;
 async function checkAppVersion() {
@@ -1517,7 +1530,7 @@ setInterval(() => { if ((view === 'shelly' || view === 'lights') && !document.hi
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
-setInterval(() => { if (view === 'miele' && !document.hidden && session()) loadMiele(); }, 60000);
+setInterval(() => { if ((view === 'miele' || view === 'placa') && !document.hidden && session()) loadMiele(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 checkAppVersion();
 faceIdAvailable().then(ok => { $('faceid').hidden = !ok; });
@@ -1525,7 +1538,7 @@ if (creds() && session()) {
   const target = new URLSearchParams(location.search).get('v');
   if (target === 'heating') { showView(target); refresh(); loadSched(); }
   if (target === 'portal') { showView(target); loadCm(); loadCmSched(); loadHistory(); }
-  if (target === 'miele') { showView(target); loadMiele(); }
+  if (target === 'miele' || target === 'placa') { showView(target); loadMiele(); }
 }
 </script>
 </body>
