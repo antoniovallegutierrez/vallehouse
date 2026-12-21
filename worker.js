@@ -544,6 +544,73 @@ function mieleDevice(id, d) {
     targets: (Array.isArray(state.targetTemperature) ? state.targetTemperature : []).filter(t => t && t.value_raw !== -32768 && num(t.value_localized) !== null).map(t => ({ zone: Number.isInteger(t.zone) ? t.zone : null, value: t.value_localized, unit: text(t.unit) }))
   };
 }
+const waRp = env => env.WEBAUTHN_RP || 'antoniovallegutierrez.github.io';
+const waOrigin = env => env.WEBAUTHN_ORIGIN || 'https://antoniovallegutierrez.github.io';
+const waKey = (kind, id) => 'webauthn:' + kind + ':' + id;
+function cborRead(b, off = 0) {
+  const head = b[off++], major = head >> 5, info = head & 31;
+  const len = () => {
+    if (info < 24) return info;
+    if (info === 24) return b[off++];
+    if (info === 25) { const v = (b[off] << 8) | b[off + 1]; off += 2; return v; }
+    if (info === 26) { const v = ((b[off] << 24) | (b[off + 1] << 16) | (b[off + 2] << 8) | b[off + 3]) >>> 0; off += 4; return v; }
+    throw new Error('CBOR no admitido');
+  };
+  if (major === 0) return { v: len(), off };
+  if (major === 1) return { v: -1 - len(), off };
+  if (major === 2 || major === 3) { const n = len(); const raw = b.slice(off, off + n); off += n; return { v: major === 2 ? raw : new TextDecoder().decode(raw), off }; }
+  if (major === 4) { const n = len(), v = []; for (let i = 0; i < n; i++) { const r = cborRead(b, off); v.push(r.v); off = r.off; } return { v, off }; }
+  if (major === 5) { const n = len(), v = {}; for (let i = 0; i < n; i++) { const k = cborRead(b, off); off = k.off; const r = cborRead(b, off); off = r.off; v[k.v] = r.v; } return { v, off }; }
+  if (major === 7 && info >= 20 && info <= 23) return { v: [false, true, null, undefined][info - 20], off };
+  throw new Error('CBOR no admitido');
+}
+async function waAuthDataChecks(auth, rpId) {
+  if (!(auth instanceof Uint8Array) || auth.length < 37) throw new Error('datos del autenticador no válidos');
+  const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId)));
+  for (let i = 0; i < 32; i++) if (auth[i] !== rpHash[i]) throw new Error('dominio no coincide');
+  if (!(auth[32] & 1)) throw new Error('falta la presencia del usuario');
+  if (!(auth[32] & 4)) throw new Error('falta la verificación del usuario');
+}
+async function waRegisterKey(attestationB64, rpId) {
+  const att = cborRead(pushDecode(String(attestationB64 || ''))).v;
+  const auth = att.authData;
+  if (!(auth instanceof Uint8Array) || auth.length < 55) throw new Error('attestación no válida');
+  await waAuthDataChecks(auth, rpId);
+  if (!(auth[32] & 0x40)) throw new Error('falta la llave de la credencial');
+  const credLen = (auth[53] << 8) | auth[54];
+  const credIdBytes = auth.slice(55, 55 + credLen);
+  if (!credIdBytes.length || credIdBytes.length > 1023 || auth.length < 55 + credLen + 10) throw new Error('credencial no válida');
+  const cose = cborRead(auth, 55 + credLen).v;
+  if (cose['3'] !== -7 || cose['-1'] !== 1) throw new Error('tipo de llave no admitido');
+  const x = cose['-2'], y = cose['-3'];
+  if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array)) throw new Error('llave pública no válida');
+  return { credId: pushEncode(credIdBytes), jwk: { kty: 'EC', crv: 'P-256', x: pushEncode(x), y: pushEncode(y) } };
+}
+function waClientData(clientDataB64, type, challenge, origin) {
+  let cd;
+  try { cd = JSON.parse(new TextDecoder().decode(pushDecode(String(clientDataB64 || '')))); } catch { throw new Error('datos de cliente no válidos'); }
+  if (cd.type !== type) throw new Error('ceremonia no válida');
+  if (cd.challenge !== challenge) throw new Error('el reto no coincide');
+  if (cd.origin !== origin) throw new Error('origen no permitido');
+}
+function waDerToRaw(sigB64) {
+  const b = pushDecode(String(sigB64 || ''));
+  if (b.length < 8 || b[0] !== 0x30) throw new Error('firma no válida');
+  let off = 2 + (b[1] & 0x80 ? (b[1] & 0x7f) : 0);
+  const int = () => {
+    if (b[off] !== 0x02) throw new Error('firma no válida');
+    const n = b[off + 1];
+    let v = b.slice(off + 2, off + 2 + n);
+    off += 2 + n;
+    while (v.length > 32 && v[0] === 0) v = v.slice(1);
+    if (v.length > 32) throw new Error('firma no válida');
+    const out = new Uint8Array(32); out.set(v, 32 - v.length);
+    return out;
+  };
+  const r = int(), s = int();
+  const raw = new Uint8Array(64); raw.set(r); raw.set(s, 32);
+  return raw;
+}
 async function mieleOAuth(req, env) {
   const url = new URL(req.url), state = url.searchParams.get('state') || '';
   const clearCookie = 'vh_miele_oauth=; Path=/miele/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0';
@@ -686,8 +753,78 @@ export default {
         await logAct(env, u, 'inició sesión');
         return json({ token: u + '.' + (await sign(env, u)), user: u, uponor: { id: env.UPONOR_ID, pw: env.UPONOR_PW } });
       }
+      if (path === '/webauthn/login/start' || path === '/webauthn/login/finish') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const body = await req.json().catch(() => ({}));
+        const kv = mieleKV(env);
+        if (path === '/webauthn/login/start') {
+          const u = String(body.user || '').trim().toLowerCase().slice(0, 40);
+          const challenge = pushEncode(crypto.getRandomValues(new Uint8Array(32)));
+          await kv.put(waKey('ch', u || 'anon'), JSON.stringify({ challenge, mode: 'auth' }), { expirationTtl: 300 });
+          const ids = u ? JSON.parse(await kv.get(waKey('creds', u)) || '[]') : [];
+          const allowCredentials = [];
+          for (const id of ids.slice(0, 10)) if (await kv.get(waKey('cred', id))) allowCredentials.push({ type: 'public-key', id });
+          return json({ challenge, rpId: waRp(env), allowCredentials });
+        }
+        try {
+          const id = String(body.id || '');
+          if (!id || id.length > 1500) throw new Error('credencial no válida');
+          const cred = JSON.parse(await kv.get(waKey('cred', id)) || 'null');
+          if (!cred) return json({ error: 'no activado' }, 401);
+          if (body.userHandle && new TextDecoder().decode(pushDecode(String(body.userHandle))) !== cred.user) throw new Error('usuario no coincide');
+          const st = JSON.parse(await kv.get(waKey('ch', cred.user)) || 'null');
+          if (!st || st.mode !== 'auth') throw new Error('reto caducado; inténtalo de nuevo');
+          const clientBytes = pushDecode(String(body.clientDataJSON || ''));
+          waClientData(body.clientDataJSON, 'webauthn.get', st.challenge, waOrigin(env));
+          const auth = pushDecode(String(body.authenticatorData || ''));
+          await waAuthDataChecks(auth, waRp(env));
+          const signed = new Uint8Array(auth.length + 32);
+          signed.set(auth);
+          signed.set(new Uint8Array(await crypto.subtle.digest('SHA-256', clientBytes)), auth.length);
+          const key = await crypto.subtle.importKey('jwk', cred.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+          if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, waDerToRaw(body.signature), signed)) throw new Error('verificación fallida');
+          await kv.delete(waKey('ch', cred.user));
+          await logAct(env, cred.user, 'inició sesión con Face ID');
+          const u = cred.user;
+          return json({ token: u + '.' + (await sign(env, u)), user: u, uponor: { id: env.UPONOR_ID, pw: env.UPONOR_PW } });
+        } catch (e) { return json({ error: 'Face ID: ' + e.message }, 401); }
+      }
       const user = await check(req, env);
       if (!user) return json({ error: 'login' }, 401);
+      if (path === '/webauthn/register/start' || path === '/webauthn/register/finish') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const kv = mieleKV(env);
+        if (path === '/webauthn/register/start') {
+          const challenge = pushEncode(crypto.getRandomValues(new Uint8Array(32)));
+          await kv.put(waKey('ch', user), JSON.stringify({ challenge, mode: 'reg' }), { expirationTtl: 300 });
+          const ids = JSON.parse(await kv.get(waKey('creds', user)) || '[]');
+          return json({
+            challenge,
+            rp: { id: waRp(env), name: "Valle's House" },
+            user: { id: pushEncode(new TextEncoder().encode(user)), name: user, displayName: user },
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+            authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+            attestation: 'none', timeout: 60000,
+            excludeCredentials: ids.slice(0, 10).map(id => ({ type: 'public-key', id }))
+          });
+        }
+        try {
+          const body = await req.json().catch(() => ({}));
+          const st = JSON.parse(await kv.get(waKey('ch', user)) || 'null');
+          if (!st || st.mode !== 'reg') throw new Error('reto caducado; empieza de nuevo');
+          waClientData(body.clientDataJSON, 'webauthn.create', st.challenge, waOrigin(env));
+          const { credId, jwk } = await waRegisterKey(body.attestationObject, waRp(env));
+          if (String(body.id || '') !== credId) throw new Error('la credencial no coincide');
+          const prev = JSON.parse(await kv.get(waKey('cred', credId)) || 'null');
+          if (prev && prev.user !== user) throw new Error('esta llave ya pertenece a otro usuario');
+          await kv.put(waKey('cred', credId), JSON.stringify({ user, jwk, created: new Date().toISOString() }));
+          const ids = JSON.parse(await kv.get(waKey('creds', user)) || '[]');
+          if (!ids.includes(credId)) await kv.put(waKey('creds', user), JSON.stringify([...ids, credId].slice(-10)));
+          await kv.delete(waKey('ch', user));
+          await logAct(env, user, 'activó la entrada con Face ID');
+          return json({ ok: true });
+        } catch (e) { return json({ error: 'Face ID: ' + e.message }, 400); }
+      }
       if (path === '/miele/connect') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
         if (user !== 'antonio') return json({ error: 'solo el administrador puede conectar Miele' }, 403);

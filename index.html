@@ -167,6 +167,7 @@ input,select{max-width:100%}
   <label>Usuario<input id="did" autocapitalize="none" autocomplete="username" required></label>
   <label>Contraseña<input id="dpw" type="password" autocomplete="current-password" required></label>
   <button>Entrar</button>
+  <button type="button" id="faceid" hidden>Entrar con Face ID</button>
 </form>
 <div id="main" hidden>
   <section id="v_home">
@@ -684,6 +685,38 @@ async function apiFetch(path, opts = {}) {
   } finally { clearTimeout(timer); }
 }
 const apiReads = new Map();
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64uDec = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - String(s).length % 4) % 4)), c => c.charCodeAt(0));
+async function faceIdAvailable() {
+  try { return !!(window.PublicKeyCredential && window.isSecureContext && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }
+  catch { return false; }
+}
+async function faceIdOffer(user) {
+  try {
+    if (localStorage.getItem('vh_faceid:' + user) || !await faceIdAvailable()) return;
+    if (!confirm('¿Quieres usar Face ID para entrar la próxima vez en este móvil?')) { localStorage.setItem('vh_faceid:' + user, 'no'); return; }
+    status('Activando Face ID…');
+    const s = session(); if (!s) return;
+    const st = await apiFetch('/webauthn/register/start', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token } });
+    if (st.d.error) throw new Error(st.d.error);
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: b64uDec(st.d.challenge), rp: st.d.rp,
+      user: { id: b64uDec(st.d.user.id), name: st.d.user.name, displayName: st.d.user.displayName },
+      pubKeyCredParams: st.d.pubKeyCredParams,
+      authenticatorSelection: st.d.authenticatorSelection,
+      excludeCredentials: (st.d.excludeCredentials || []).map(c => ({ type: 'public-key', id: b64uDec(c.id) })),
+      attestation: 'none', timeout: st.d.timeout || 60000
+    } });
+    if (!cred) return status('Activación cancelada');
+    const fin = await apiFetch('/webauthn/register/finish', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ id: cred.id, clientDataJSON: b64u(cred.response.clientDataJSON), attestationObject: b64u(cred.response.attestationObject) }) });
+    if (fin.d.error) throw new Error(fin.d.error);
+    localStorage.setItem('vh_faceid:' + user, '1');
+    status('Face ID activado. La próxima vez entra con «Entrar con Face ID».');
+  } catch (e) {
+    if (e.name === 'NotAllowedError') return status('Activación cancelada');
+    status('No se pudo activar Face ID: ' + (e.message || 'error'), true);
+  }
+}
 async function api(path, opts = {}) {
   const s = session();
   if (!s) { showLogin(); throw new Error('login'); }
@@ -1392,7 +1425,37 @@ $('login').onsubmit = async e => {
     $('dpw').value = '';
     rooms = []; if (sock) { sock.close(); sock = null; }
     showMain();
+    faceIdOffer(d.user);
   } catch { status('Sin conexión. Inténtalo de nuevo.', true); }
+};
+$('faceid').onclick = async () => {
+  const user = $('did').value.trim().toLowerCase();
+  if (!user) return status('Escribe tu usuario arriba y pulsa «Entrar con Face ID»', true);
+  $('faceid').disabled = true;
+  try {
+    const st = await apiFetch('/webauthn/login/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user }) });
+    if (st.d.error) throw new Error(st.d.error);
+    const cred = await navigator.credentials.get({ publicKey: {
+      challenge: b64uDec(st.d.challenge), rpId: st.d.rpId,
+      allowCredentials: (st.d.allowCredentials || []).map(c => ({ type: 'public-key', id: b64uDec(c.id) })),
+      userVerification: 'required', timeout: 60000
+    } });
+    if (!cred) return status('Entrada cancelada', true);
+    const fin = await apiFetch('/webauthn/login/finish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      id: cred.id, clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.authenticatorData),
+      signature: b64u(cred.response.signature), userHandle: cred.response.userHandle ? b64u(cred.response.userHandle) : null }) });
+    if (fin.r.status === 401 && fin.d.error === 'no activado') return status('Este móvil no tiene Face ID activado para ese usuario. Entra con tu contraseña y actívalo.', true);
+    if (fin.r.status === 401) return status('Face ID no reconocido. Inténtalo de nuevo.', true);
+    if (!fin.r.ok || fin.d.error) throw new Error(fin.d.error || fin.r.status);
+    localStorage.setItem('vh', JSON.stringify({ token: fin.d.token, user: fin.d.user }));
+    localStorage.setItem('uhome', JSON.stringify(fin.d.uponor));
+    $('dpw').value = '';
+    rooms = []; if (sock) { sock.close(); sock = null; }
+    showMain();
+  } catch (e) {
+    if (e.name === 'NotAllowedError') status('Face ID cancelado o sin llave en este móvil. Si nunca lo activaste, entra con tu contraseña.', true);
+    else status('No se pudo entrar con Face ID: ' + (e.message || 'error'), true);
+  } finally { $('faceid').disabled = false; }
 };
 $('open').onclick = async () => {
   if (!confirm('¿Abrir el portal?')) return;
@@ -1466,6 +1529,7 @@ setInterval(() => { if (view === 'portal' && !document.hidden && session()) { lo
 setInterval(() => { if (view === 'miele' && !document.hidden && session()) loadMiele(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 checkAppVersion();
+faceIdAvailable().then(ok => { $('faceid').hidden = !ok; });
 if (creds() && session()) {
   const target = new URLSearchParams(location.search).get('v');
   if (target === 'heating') { showView(target); refresh(); loadSched(); }
