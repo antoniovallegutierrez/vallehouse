@@ -689,7 +689,7 @@ async function hueAccess(env) {
 async function hueRequest(env, method, path, body) {
   const r = await fetch(HUE_API + path, {
     method, redirect: 'manual', signal: AbortSignal.timeout(10000),
-    headers: { authorization: 'Bearer ' + await hueAccess(env), accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
+    headers: { authorization: 'Bearer ' + await hueAccess(env), accept: 'application/json', ...(path.startsWith('/clip/v2/') ? { 'hue-application-key': await hueUser(env) } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {})
   });
   if (r.status === 401 || r.status === 403) throw new Error('Hue no permite el acceso. Vuelve a conectar la cuenta.');
@@ -757,8 +757,7 @@ async function hueState(env) {
   let configured = true;
   try { hueConfig(env); } catch { configured = false; }
   if (!configured || !await mieleKV(env).get('hue_token')) return { configured, connected: false, checkedAt: new Date().toISOString() };
-  const bridge = await hueUser(env);
-  const base = '/clip/' + encodeURIComponent(bridge) + '/resource';
+  const base = '/clip/v2/resource';
   const [lights, rooms, grouped, scenes] = await Promise.all([
     hueRequest(env, 'GET', base + '/light'),
     hueRequest(env, 'GET', base + '/room').catch(() => ({ data: [] })),
@@ -1070,8 +1069,7 @@ export default {
         if (body.alert === true) change.alert = { action: 'breathe' };
         if (!Object.keys(change).length) return json({ error: 'nada que cambiar' }, 400);
         try {
-          const bridge = await hueUser(env);
-          await hueRequest(env, 'PUT', '/clip/' + encodeURIComponent(bridge) + '/resource/light/' + body.id, change);
+          await hueRequest(env, 'PUT', '/clip/v2/resource/light/' + body.id, change);
           await logAct(env, user, hueLabel(body.label) || 'cambió una luz de Hue');
           return json({ ok: true });
         } catch (e) { return json({ error: e.message }, 502); }
@@ -1090,8 +1088,7 @@ export default {
         }
         if (!Object.keys(change).length) return json({ error: 'nada que cambiar' }, 400);
         try {
-          const bridge = await hueUser(env);
-          await hueRequest(env, 'PUT', '/clip/' + encodeURIComponent(bridge) + '/resource/grouped_light/' + body.id, change);
+          await hueRequest(env, 'PUT', '/clip/v2/resource/grouped_light/' + body.id, change);
           await logAct(env, user, hueLabel(body.label) || 'cambió una habitación de Hue');
           return json({ ok: true });
         } catch (e) { return json({ error: e.message }, 502); }
@@ -1102,8 +1099,7 @@ export default {
         if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'datos no válidos' }, 400);
         if (typeof body.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(body.id)) return json({ error: 'escena no válida' }, 400);
         try {
-          const bridge = await hueUser(env);
-          await hueRequest(env, 'PUT', '/clip/' + encodeURIComponent(bridge) + '/resource/scene/' + body.id, { recall: { action: 'active' } });
+          await hueRequest(env, 'PUT', '/clip/v2/resource/scene/' + body.id, { recall: { action: 'active' } });
           await logAct(env, user, 'activó la escena de Hue «' + (hueLabel(body.name) || body.id.slice(0, 12)) + '»');
           return json({ ok: true });
         } catch (e) { return json({ error: e.message }, 502); }
