@@ -194,7 +194,7 @@ input,select{max-width:100%}
   <h2>Módulos</h2>
   <div class="cards">
     <button class="card" data-v="freezer"><div class="ic"><img src="icons/congelador.png" alt=""></div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
-    <button class="card" data-v="placa"><div class="ic"><img src="icons/placa.png" alt=""></div><div class="t">Placa</div><div class="placaState" id="placaState">—</div></button>
+    <button class="card" data-v="placa"><div class="ic"><img src="icons/placa.png" alt=""></div><div class="t">Placa inducción</div><div class="placaState" id="placaState">—</div></button>
     <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic"><img src="icons/calefaccion.png" alt=""></div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
     <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic"><img src="icons/telefonillo.png" alt=""></div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
     <button class="card" data-v="switchbot"><div class="ic"><img src="icons/aire.png" alt=""></div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
@@ -328,7 +328,7 @@ input,select{max-width:100%}
   <div class="alog note">Estado consultado al abrir, al volver a la app, al recuperar Internet y cada minuto mientras estás aquí. No es una medición en directo. «Ver controles» consulta las acciones disponibles en ese momento. Cada orden pide confirmación; algunas requieren activar MobileStart o MobileControl en el aparato. No todas las funciones de la app de Miele están disponibles en su API. Comprueba el aparato antes de iniciarlo a distancia.</div>
   </section>
   <section id="v_placa" hidden>
-  <h2>Placa</h2>
+  <h2>Placa inducción</h2>
   <div class="alog" id="plState" role="status" aria-live="polite">Consultando…</div>
   <div id="plDevices"></div>
   <div class="alog note">Estado consultado al abrir, al volver a la app, al recuperar Internet y cada minuto mientras estás aquí. «Ver controles» consulta las acciones disponibles en ese momento. Cada orden pide confirmación.</div>
@@ -1090,8 +1090,8 @@ async function loadHue() {
   const box = $('hueBox'), st = $('hueState'), btn = $('hueConnect');
   try {
     const d = await api('/hue');
-    if (!d.configured) { box.hidden = true; hue = null; return; }
     box.hidden = false; st.hidden = false;
+    if (!d.configured) { hue = null; btn.hidden = true; st.textContent = 'Philips Hue no está configurado: faltan HUE_CLIENT_ID, HUE_CLIENT_SECRET o HUE_APP_ID en Cloudflare.'; $('hueRooms').replaceChildren(); $('hueLights').replaceChildren(); return; }
     if (!d.connected) {
       hue = null;
       st.textContent = 'Philips Hue sin conectar. Conéctalo para controlar bombillas, colores y escenas.';
@@ -1100,7 +1100,7 @@ async function loadHue() {
       return;
     }
     btn.hidden = true; hue = d; renderHue();
-  } catch (e) { if (e.message !== 'login') { st.hidden = false; st.textContent = 'Hue: ' + e.message; } }
+  } catch (e) { if (e.message !== 'login') { box.hidden = false; st.hidden = false; st.textContent = 'Philips Hue no disponible: ' + e.message; } }
 }
 function renderHue() {
   const d = hue; if (!d) return;
