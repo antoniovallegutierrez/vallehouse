@@ -1,4 +1,4 @@
-// Valle's House · revisión: miele-conexion-iphone-1.
+// Valle's House · revisión: miele-conexion-iphone-2.
 // Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET, SHELLY_HOST, SHELLY_KEY, MIELE_CLIENT_ID, MIELE_CLIENT_SECRET. Binding KV obligatorio: AUDIT.
 const ORIGIN = 'https://antoniovallegutierrez.github.io';
 const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
@@ -461,7 +461,7 @@ function mieleConfig(env) {
 async function mieleTokenExchange(env, params, previous = {}) {
   mieleConfig(env);
   const r = await fetch(MIELE_AUTH + 'token', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000),
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: env.MIELE_CLIENT_ID, client_secret: env.MIELE_CLIENT_SECRET, ...params }).toString()
   });
@@ -485,7 +485,7 @@ async function mieleToken(env) {
 async function mieleRequest(env, path, body) {
   const token = await mieleToken(env);
   const r = await fetch('https://api.mcs3.miele.com/v1' + path, {
-    method: body ? 'PUT' : 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
+    method: body ? 'PUT' : 'GET', redirect: 'manual', signal: AbortSignal.timeout(10000),
     headers: { authorization: 'Bearer ' + token, accept: 'application/json', 'content-type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {})
   });
