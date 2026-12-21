@@ -1,4 +1,4 @@
-// Valle's House · revisión: miele-salas-fluidez-1.
+// Valle's House · revisión: miele-conexion-iphone-1.
 // Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET, SHELLY_HOST, SHELLY_KEY, MIELE_CLIENT_ID, MIELE_CLIENT_SECRET. Binding KV obligatorio: AUDIT.
 const ORIGIN = 'https://antoniovallegutierrez.github.io';
 const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
@@ -15,6 +15,7 @@ if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWo
       body: String(d.body || 'Hay una novedad en tus programaciones.').slice(0, 600),
       icon: new URL('icon.png', self.registration.scope).href,
       tag: String(d.tag || 'vallehouse').slice(0, 100),
+      requireInteraction: d.urgent === true, renotify: d.urgent === true, vibrate: d.urgent === true ? [300, 150, 300, 150, 300] : undefined,
       data: { view: d.view === 'portal' ? 'portal' : 'heating' }
     }));
   });
@@ -233,6 +234,35 @@ async function runCmSchedules(env) {
     await notifySchedules(env, 'Telefonillo programado', text, 'portal');
   } catch (e) {
     try { await logAct(env, 'robot', 'error en horario del modo continuo: ' + (e.message || e)); } catch {}
+  }
+}
+// The cron fires once a minute; polling inside that run brings a doorbell ring down to a few seconds.
+async function watchRing(env) {
+  if (!env.NUKI_TOKEN || !env.AUDIT || typeof env.AUDIT.get !== 'function') return;
+  const until = Date.now() + Number(env.RING_WINDOW_MS ?? 54000), every = Number(env.RING_POLL_MS ?? 5000);
+  let last = await env.AUDIT.get('ring_last');
+  for (;;) {
+    try {
+      const { h, op } = await nukiOpener(env);
+      let ts = op.state && op.state.ringactionTimestamp ? String(op.state.ringactionTimestamp) : '';
+      if (!ts) {
+        const g = await fetch(`https://api.nuki.io/smartlock/${op.smartlockId}/log?limit=5`, { headers: h });
+        if (g.status === 429) break;
+        const ring = g.ok ? (await g.json()).find(e => e.action === 224) : null;
+        ts = ring ? String(ring.date) : '';
+      }
+      if (ts && ts !== last) {
+        last = ts;
+        await env.AUDIT.put('ring_last', ts);
+        // Rings older than two minutes (first run, or after an outage) are recorded without alerting.
+        if (Date.now() - Date.parse(ts) < 120000) {
+          await logAct(env, 'robot', 'llamada al telefonillo');
+          await notifySchedules(env, '🔔 Llaman al telefonillo', 'Toca para abrir el portal desde la app.', 'portal', { ttl: 60, urgency: 'high', tag: 'ring-' + ts, urgent: true });
+        }
+      }
+    } catch (e) { if (/ 429/.test(e.message)) break; }
+    if (Date.now() + every > until) break;
+    await sleep(every);
   }
 }
 async function switchbotRequest(env, path, body) {
@@ -486,7 +516,7 @@ function mieleDevice(id, d) {
 async function mieleOAuth(req, env) {
   const url = new URL(req.url), state = url.searchParams.get('state') || '';
   const clearCookie = 'vh_miele_oauth=; Path=/miele/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0';
-  const fail = () => new Response('No se pudo conectar Miele. Vuelve a la app e inicia de nuevo la conexión.', {
+  const fail = (motivo = '') => new Response('No se pudo conectar Miele' + (motivo ? ' (' + motivo + ')' : '') + '. Vuelve a la app e inicia de nuevo la conexión.', {
     status: 400, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': clearCookie }
   });
   if (req.method !== 'GET' || !/^[a-f0-9-]{72}$/.test(state)) return fail();
@@ -500,15 +530,13 @@ async function mieleOAuth(req, env) {
     target.search = new URLSearchParams({ client_id: env.MIELE_CLIENT_ID, response_type: 'code', redirect_uri: MIELE_CALLBACK, state, scope: 'openid mcs_thirdparty_read mcs_thirdparty_write', code_challenge: challenge, code_challenge_method: 'S256' });
     return new Response(null, { status: 303, headers: { location: target.href, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': 'vh_miele_oauth=' + state + '; Path=/miele/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=600' } });
   }
-  const cookie = (req.headers.get('cookie') || '').split(';').map(x => x.trim()).find(x => x.startsWith('vh_miele_oauth='));
-  if (cookie !== 'vh_miele_oauth=' + state) return fail();
   await kv.delete('miele_oauth:' + state);
   if (url.searchParams.has('error') || !url.searchParams.get('code')) return fail();
   try {
     await mieleTokenExchange(env, { grant_type: 'authorization_code', code: url.searchParams.get('code'), redirect_uri: MIELE_CALLBACK, code_verifier: record.verifier });
     await logAct(env, 'antonio', 'conectó la cuenta de Miele');
     return new Response(null, { status: 303, headers: { location: MIELE_APP, 'set-cookie': clearCookie, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
-  } catch { return fail(); }
+  } catch (e) { return fail('token: ' + (e && e.message ? e.message : e)); }
 }
 
 const pushEncode = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -566,7 +594,7 @@ async function pushEncrypt(subscription, payload) {
   const header = new Uint8Array(21); header.set(salt); new DataView(header.buffer).setUint32(16, 4096); header[20] = pub.length;
   return pushJoin(header, pub, encrypted);
 }
-async function sendPush(env, record, payload) {
+async function sendPush(env, record, payload, opts = {}) {
   if (!pushEndpoint(record.subscription.endpoint)) throw new Error('Servicio push no compatible');
   const jwk = await pushKV(env).get('push_key:' + record.publicKey);
   if (!jwk) throw new Error('Vuelve a activar las notificaciones en este móvil');
@@ -577,7 +605,7 @@ async function sendPush(env, record, payload) {
   const sig = pushEncode(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, pushText(input)));
   const r = await fetch(record.subscription.endpoint, {
     method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000),
-    headers: { Authorization: 'vapid t=' + input + '.' + sig + ', k=' + record.publicKey, TTL: '300', Urgency: 'normal', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' },
+    headers: { Authorization: 'vapid t=' + input + '.' + sig + ', k=' + record.publicKey, TTL: String(opts.ttl || 300), Urgency: opts.urgency || 'normal', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' },
     body: await pushEncrypt(record.subscription, payload)
   });
   if (r.status === 404 || r.status === 410) {
@@ -586,7 +614,7 @@ async function sendPush(env, record, payload) {
   }
   if (!r.ok) throw new Error('Servicio de notificaciones: error ' + r.status);
 }
-async function notifySchedules(env, title, body, view) {
+async function notifySchedules(env, title, body, view, opts = {}) {
   try {
     const kv = pushKV(env); let cursor;
     do {
@@ -597,7 +625,7 @@ async function notifySchedules(env, title, body, view) {
         try {
           const record = JSON.parse(saved);
           if (!users(env)[record.user] || record.signature !== await sign(env, record.user)) { await kv.delete(item.name); continue; }
-          await sendPush(env, record, { title, body: String(body).slice(0, 600), view, tag: view + '-' + Math.floor(Date.now() / 60000) });
+          await sendPush(env, record, { title, body: String(body).slice(0, 600), view, tag: opts.tag || view + '-' + Math.floor(Date.now() / 60000), urgent: !!opts.urgent }, opts);
         } catch (e) { await logAct(env, 'robot', 'error notificación: ' + e.message); }
       }
       cursor = page.list_complete ? null : page.cursor;
@@ -838,6 +866,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env)]));
+    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env)]));
   }
 };
