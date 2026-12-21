@@ -1,4 +1,4 @@
-// Valle's House · revisión: miele-conexion-iphone-2.
+// Valle's House · revisión: miele-controles-1.
 // Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET, SHELLY_HOST, SHELLY_KEY, MIELE_CLIENT_ID, MIELE_CLIENT_SECRET. Binding KV obligatorio: AUDIT.
 const ORIGIN = 'https://antoniovallegutierrez.github.io';
 const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
@@ -449,7 +449,9 @@ const MIELE_ACTIONS = [
   { key: 'powerOn', field: 'powerOn', value: true, label: 'Encender' },
   { key: 'powerOff', field: 'powerOff', value: true, label: 'Apagar' },
   { key: 'lightOn', field: 'light', value: 1, label: 'Encender luz' },
-  { key: 'lightOff', field: 'light', value: 2, label: 'Apagar luz' }
+  { key: 'lightOff', field: 'light', value: 2, label: 'Apagar luz' },
+  { key: 'ambientOn', field: 'ambientLight', value: 1, label: 'Encender luz ambiental' },
+  { key: 'ambientOff', field: 'ambientLight', value: 2, label: 'Apagar luz ambiental' }
 ];
 function mieleKV(env) {
   if (!env.AUDIT || typeof env.AUDIT.get !== 'function' || typeof env.AUDIT.delete !== 'function') throw new Error('Configura el KV AUDIT para conectar Miele');
@@ -502,15 +504,19 @@ function mieleAllowed(available) {
 function mieleDevice(id, d) {
   const ident = d.ident || {}, state = d.state || {};
   const text = v => typeof v === 'string' ? v.slice(0, 100) : '';
-  const time = state.remainingTime;
-  const remaining = Array.isArray(time) && time.length === 2 && time.every(Number.isInteger) && time[0] >= 0 && time[1] >= 0 && time[1] < 60 ? time[0] * 60 + time[1] : null;
+  const minutesOf = a => Array.isArray(a) && a.length === 2 && a.every(Number.isInteger) && a[0] >= 0 && a[1] >= 0 && a[1] < 60 ? a[0] * 60 + a[1] : null;
+  const remaining = minutesOf(state.remainingTime), elapsed = minutesOf(state.elapsedTime);
+  const extras = [];
+  for (const f of ['spinningSpeed', 'dryingStep', 'ventilationStep']) { const v = text(state[f]?.value_localized); if (v) extras.push(v); }
   return {
     id, name: text(ident.deviceName) || text(ident.type?.value_localized) || 'Aparato Miele',
     type: text(ident.type?.value_localized), model: text(ident.deviceIdentLabel?.techType),
     status: text(state.status?.value_localized) || 'Sin estado disponible',
     program: text(state.ProgramID?.value_localized), phase: text(state.programPhase?.value_localized),
-    remaining: remaining > 0 ? remaining : null, failure: state.signalFailure === true, info: state.signalInfo === true,
-    temperatures: (Array.isArray(state.temperature) ? state.temperature : []).filter(t => t && t.value_raw !== -32768 && num(t.value_localized) !== null).map(t => ({ value: t.value_localized, unit: text(t.unit) }))
+    remaining: remaining > 0 ? remaining : null, elapsed: elapsed > 0 ? elapsed : null, extras,
+    failure: state.signalFailure === true, info: state.signalInfo === true,
+    temperatures: (Array.isArray(state.temperature) ? state.temperature : []).filter(t => t && t.value_raw !== -32768 && num(t.value_localized) !== null).map(t => ({ value: t.value_localized, unit: text(t.unit) })),
+    targets: (Array.isArray(state.targetTemperature) ? state.targetTemperature : []).filter(t => t && t.value_raw !== -32768 && num(t.value_localized) !== null).map(t => ({ zone: Number.isInteger(t.zone) ? t.zone : null, value: t.value_localized, unit: text(t.unit) }))
   };
 }
 async function mieleOAuth(req, env) {
@@ -685,14 +691,46 @@ export default {
         const id = body?.id ?? new URL(req.url).searchParams.get('id');
         if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return json({ error: 'Aparato Miele no válido' }, 400);
         const action = body && MIELE_ACTIONS.find(a => a.key === body.action);
-        if (body && (!action || body.confirmed !== true)) return json({ error: 'Confirma una acción Miele válida' }, 400);
+        const param = body && ['program', 'temperature', 'ventilation', 'startTime'].includes(body.action) ? body.action : null;
+        if (body && ((!action && !param) || body.confirmed !== true)) return json({ error: 'Confirma una acción Miele válida' }, 400);
         try {
           const devicePath = '/devices/' + encodeURIComponent(id) + '/actions';
-          const allowed = mieleAllowed(await mieleRequest(env, devicePath));
-          if (!body) return json({ actions: allowed.map(({ key, label }) => ({ key, label })) });
-          if (!allowed.includes(action)) return json({ error: 'Esta acción ya no está disponible. Actualiza el aparato.' }, 409);
-          await mieleRequest(env, devicePath, { [action.field]: action.value });
-          await logAct(env, user, 'Miele: ' + action.label);
+          const available = await mieleRequest(env, devicePath);
+          if (!body) {
+            const out = { actions: mieleAllowed(available).map(({ key, label }) => ({ key, label })) };
+            if (Array.isArray(available?.programId) && available.programId.length) {
+              try {
+                const progs = await mieleRequest(env, '/devices/' + encodeURIComponent(id) + '/programs');
+                out.programs = (Array.isArray(progs) ? progs : []).filter(p => p && Number.isInteger(p.programId) && available.programId.includes(p.programId) && typeof p.program?.value_localized === 'string' && p.program.value_localized).map(p => ({ id: p.programId, name: p.program.value_localized.slice(0, 60) }));
+              } catch { out.programs = []; }
+            }
+            if (Array.isArray(available?.targetTemperature)) out.temperatures = available.targetTemperature.filter(t => t && Number.isInteger(t.zone) && Number.isFinite(t.min) && Number.isFinite(t.max) && t.min < t.max).map(t => ({ zone: t.zone, min: t.min, max: t.max }));
+            if (Array.isArray(available?.ventilationStep) && available.ventilationStep.length) out.ventilation = available.ventilationStep.filter(v => Number.isInteger(v) && v >= 0 && v <= 10);
+            out.startTime = Array.isArray(available?.startTime) && available.startTime.length > 0;
+            return json(out);
+          }
+          let payload, label;
+          if (action) {
+            if (!mieleAllowed(available).includes(action)) return json({ error: 'Esta acción ya no está disponible. Actualiza el aparato.' }, 409);
+            payload = { [action.field]: action.value }; label = action.label;
+          } else if (param === 'program') {
+            if (!Number.isInteger(body.programId) || !Array.isArray(available?.programId) || !available.programId.includes(body.programId)) return json({ error: 'Ese programa no está disponible ahora. Actualiza el aparato.' }, 409);
+            payload = { programId: body.programId }; label = 'Cambiar programa';
+          } else if (param === 'temperature') {
+            const t = Array.isArray(available?.targetTemperature) ? available.targetTemperature.find(x => x && x.zone === body.zone) : null;
+            if (!Number.isInteger(body.zone) || !Number.isFinite(body.value) || !t || body.value < t.min || body.value > t.max) return json({ error: 'Temperatura no disponible o fuera de rango. Actualiza el aparato.' }, 409);
+            payload = { targetTemperature: [{ zone: body.zone, value: body.value }] }; label = 'Ajustar temperatura a ' + body.value + '° (zona ' + body.zone + ')';
+          } else if (param === 'ventilation') {
+            if (!Number.isInteger(body.step) || !Array.isArray(available?.ventilationStep) || !available.ventilationStep.includes(body.step)) return json({ error: 'Ese nivel de ventilación no está disponible ahora.' }, 409);
+            payload = { ventilationStep: body.step }; label = 'Ventilación nivel ' + body.step;
+          } else {
+            const h = body.hours, m = body.minutes;
+            if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59 || h + m === 0) return json({ error: 'Inicio diferido no válido: horas 0-23 y minutos 0-59' }, 400);
+            if (!Array.isArray(available?.startTime) || !available.startTime.length) return json({ error: 'El inicio diferido no está disponible ahora.' }, 409);
+            payload = { startTime: [h, m] }; label = 'Inicio diferido en ' + h + ' h ' + m + ' min';
+          }
+          await mieleRequest(env, devicePath, payload);
+          await logAct(env, user, 'Miele: ' + label);
           return json({ ok: true });
         } catch (e) {
           if (body) await logAct(env, user, 'no se confirmó una orden de Miele');

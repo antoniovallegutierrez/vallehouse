@@ -957,9 +957,13 @@ function renderMiele() {
     const title = document.createElement('h3'); title.textContent = d.name;
     const state = document.createElement('div'); state.textContent = d.status;
     const model = document.createElement('div'); model.className = 'note'; model.textContent = [d.type, d.model].filter(Boolean).join(' · ');
-    const program = document.createElement('div'); program.textContent = [d.program, d.phase, d.remaining !== null ? 'Restante: ' + Math.floor(d.remaining / 60) + ' h ' + d.remaining % 60 + ' min' : ''].filter(Boolean).join(' · ');
+    const fmt = mins => Math.floor(mins / 60) + ' h ' + mins % 60 + ' min';
+    const program = document.createElement('div'); program.textContent = [d.program, d.phase, d.remaining !== null ? 'Restante: ' + fmt(d.remaining) : '', d.elapsed ? 'Transcurrido: ' + fmt(d.elapsed) : '', ...(d.extras || [])].filter(Boolean).join(' · ');
     const temperatures = document.createElement('div');
-    temperatures.textContent = (d.temperatures || []).map(t => t.value.toLocaleString('es-ES') + (t.unit === 'Celsius' ? ' °C' : t.unit === 'Fahrenheit' ? ' °F' : ' ' + t.unit)).join(' · ');
+    const unit = u => u === 'Celsius' ? ' °C' : u === 'Fahrenheit' ? ' °F' : u ? ' ' + u : '';
+    const parts = (d.temperatures || []).map(t => t.value.toLocaleString('es-ES') + unit(t.unit));
+    const goals = (d.targets || []).map(t => t.value.toLocaleString('es-ES') + unit(t.unit) + ((d.targets || []).length > 1 && t.zone !== null ? ' (zona ' + t.zone + ')' : ''));
+    temperatures.textContent = parts.join(' · ') + (goals.length ? (parts.length ? ' · ' : '') + 'Objetivo: ' + goals.join(' · ') : '');
     const alert = document.createElement('div'); alert.className = d.failure ? 'alog shalarm' : 'note'; alert.textContent = d.failure ? 'Miele indica una avería. Revisa el aparato.' : d.info ? 'El aparato indica un aviso. Revísalo en Miele.' : '';
     const controls = document.createElement('div'); controls.className = 'bar'; controls.style.flexWrap = 'wrap';
     const button = document.createElement('button'); button.className = 'small'; button.textContent = 'Ver controles'; button.disabled = busy || mieleStale;
@@ -969,11 +973,41 @@ function renderMiele() {
         const data = await api('/miele/actions?id=' + encodeURIComponent(d.id));
         if (!controls.isConnected || mieleLoading || mieleBusy || mieleStale) return;
         controls.replaceChildren();
+        let any = false;
         for (const action of data.actions || []) {
           const b = document.createElement('button'); b.className = 'small'; b.textContent = action.label;
-          b.onclick = () => sendMiele(d, action); controls.appendChild(b);
+          b.onclick = () => sendMiele(d, action); controls.appendChild(b); any = true;
         }
-        if (!controls.childElementCount) controls.textContent = 'No hay controles disponibles ahora para este aparato.';
+        if (Array.isArray(data.programs) && data.programs.length) {
+          const sel = document.createElement('select');
+          for (const p of data.programs) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o); }
+          const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Cambiar programa';
+          b.onclick = () => { const p = data.programs.find(x => String(x.id) === sel.value); if (p) sendMiele(d, { key: 'program', label: 'Cambiar programa a «' + p.name + '»', programId: p.id }); };
+          controls.append(sel, b); any = true;
+        }
+        for (const t of data.temperatures || []) {
+          const zones = data.temperatures.length > 1;
+          const inp = document.createElement('input'); inp.type = 'number'; inp.min = t.min; inp.max = t.max; inp.step = 1; inp.placeholder = t.min + ' a ' + t.max; inp.setAttribute('aria-label', 'Temperatura' + (zones ? ' zona ' + t.zone : '')); inp.style.width = '5.5em';
+          const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Temperatura °C' + (zones ? ' zona ' + t.zone : '');
+          b.onclick = () => { const v = Number(inp.value); if (!Number.isFinite(v) || v < t.min || v > t.max) return status('Elige una temperatura entre ' + t.min + ' y ' + t.max + ' °C', true); sendMiele(d, { key: 'temperature', label: 'Ajustar temperatura' + (zones ? ' de la zona ' + t.zone : '') + ' a ' + v + ' °C', zone: t.zone, value: v }); };
+          controls.append(inp, b); any = true;
+        }
+        if (Array.isArray(data.ventilation) && data.ventilation.length) {
+          const names = { 0: 'apagada', 1: 'nivel 1', 2: 'nivel 2', 3: 'nivel 3', 4: 'nivel 4 (intensivo)' };
+          const sel = document.createElement('select');
+          for (const v of data.ventilation) { const o = document.createElement('option'); o.value = v; o.textContent = names[v] || 'nivel ' + v; sel.appendChild(o); }
+          const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Ventilación';
+          b.onclick = () => { const v = Number(sel.value); sendMiele(d, { key: 'ventilation', label: 'Poner la ventilación en ' + (names[v] || 'nivel ' + v), step: v }); };
+          controls.append(sel, b); any = true;
+        }
+        if (data.startTime) {
+          const h = document.createElement('input'); h.type = 'number'; h.min = 0; h.max = 23; h.placeholder = 'h'; h.setAttribute('aria-label', 'Horas de espera'); h.style.width = '3.5em';
+          const m = document.createElement('input'); m.type = 'number'; m.min = 0; m.max = 59; m.placeholder = 'min'; m.setAttribute('aria-label', 'Minutos de espera'); m.style.width = '4em';
+          const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Inicio diferido';
+          b.onclick = () => { const hh = Number(h.value), mm = Number(m.value); if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59 || hh + mm === 0) return status('Pon las horas (0-23) y los minutos (0-59) de espera', true); sendMiele(d, { key: 'startTime', label: 'Retrasar el inicio ' + hh + ' h ' + mm + ' min', hours: hh, minutes: mm }); };
+          controls.append(h, m, b); any = true;
+        }
+        if (!any) controls.textContent = 'No hay controles disponibles ahora para este aparato.';
       } catch (e) {
         if (e.message !== 'login' && controls.isConnected) { button.textContent = 'Reintentar consulta'; status('No se pudieron consultar los controles: ' + e.message, true); button.disabled = false; }
       }
@@ -1002,7 +1036,9 @@ async function sendMiele(device, action) {
   mieleBusy = true; renderMiele(); status('Enviando orden a Miele…');
   let message = '', failed = false;
   try {
-    await api('/miele/action', { method: 'POST', body: JSON.stringify({ id: device.id, action: action.key, confirmed: true }) });
+    const order = { id: device.id, action: action.key, confirmed: true };
+    for (const k of ['programId', 'zone', 'value', 'step', 'hours', 'minutes']) if (action[k] !== undefined) order[k] = action[k];
+    await api('/miele/action', { method: 'POST', body: JSON.stringify(order) });
     message = 'Orden aceptada por Miele. Comprueba el estado del aparato.';
   } catch (e) {
     if (e.message !== 'login') { message = 'No se pudo confirmar la orden: ' + e.message + '. Comprueba el aparato antes de repetir.'; failed = true; }
@@ -1075,6 +1111,13 @@ $('cmAdd').onclick = () => {
   if (!days.length) return status('Elige al menos un día', true);
   saveCmSched([...cms.filter(e => e !== cmEditing), { time, end, days }]);
 };
+const AUDIT_COLORS = { robot: '#ffd166', antonio: '#7ab8ff' };
+function auditColor(who) {
+  const known = AUDIT_COLORS[String(who).toLowerCase()];
+  if (known) return known;
+  let h = 0; for (const c of String(who)) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return 'hsl(' + h + ' 75% 72%)';
+}
 async function loadHistory() {
   const s = session(); if (!s) return;
   const box = $('history'); box.textContent = 'Cargando…';
@@ -1087,7 +1130,9 @@ async function loadHistory() {
     for (const e of d.entries) {
       const div = document.createElement('div'); div.className = 'alog';
       const f = new Date(e.ts).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      const w = document.createElement('div'); w.className = 'w'; w.textContent = f + (e.who ? ' · ' + e.who : '');
+      const w = document.createElement('div'); w.className = 'w';
+      const when = document.createElement('span'); when.textContent = f; w.appendChild(when);
+      if (e.who) { const who = document.createElement('span'); who.textContent = ' · ' + e.who; who.style.color = auditColor(e.who); who.style.fontWeight = '600'; w.appendChild(who); }
       const a = document.createElement('div'); a.textContent = e.text;
       div.append(w, a); box.appendChild(div);
     }
