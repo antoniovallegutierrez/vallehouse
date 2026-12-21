@@ -470,6 +470,10 @@ const MIELE_ACTIONS = [
   { key: 'start', field: 'processAction', value: 1, label: 'Iniciar programa' },
   { key: 'stop', field: 'processAction', value: 2, label: 'Detener programa' },
   { key: 'pause', field: 'processAction', value: 3, label: 'Pausar programa' },
+  { key: 'superfreezeOn', field: 'processAction', value: 4, label: 'Activar supercongelación' },
+  { key: 'superfreezeOff', field: 'processAction', value: 5, label: 'Quitar supercongelación' },
+  { key: 'supercoolOn', field: 'processAction', value: 6, label: 'Activar superenfriamiento' },
+  { key: 'supercoolOff', field: 'processAction', value: 7, label: 'Quitar superenfriamiento' },
   { key: 'powerOn', field: 'powerOn', value: true, label: 'Encender' },
   { key: 'powerOff', field: 'powerOff', value: true, label: 'Apagar' },
   { key: 'lightOn', field: 'light', value: 1, label: 'Encender luz' },
@@ -532,6 +536,11 @@ function mieleDevice(id, d) {
   const remaining = minutesOf(state.remainingTime), elapsed = minutesOf(state.elapsedTime);
   const extras = [];
   for (const f of ['spinningSpeed', 'dryingStep', 'ventilationStep']) { const v = text(state[f]?.value_localized); if (v) extras.push(v); }
+  if (Number.isInteger(state.batteryLevel)) extras.push('Batería ' + state.batteryLevel + '%');
+  const plates = (Array.isArray(state.plateSteps) ? state.plateSteps : []).map(p => text(p?.value_localized) || (Number.isInteger(p?.value_raw) && p.value_raw > 0 ? String(p.value_raw) : '')).filter(Boolean);
+  if (plates.length) extras.push('Zonas: ' + plates.slice(0, 6).join(' · '));
+  const eco = state.ecoFeedback;
+  if (eco && (num(eco.waterForecast) !== null || num(eco.energyForecast) !== null)) extras.push('Previsión:' + (num(eco.waterForecast) !== null ? ' agua ' + Math.round(num(eco.waterForecast) * 100) + '%' : '') + (num(eco.energyForecast) !== null ? ' energía ' + Math.round(num(eco.energyForecast) * 100) + '%' : ''));
   return {
     id, name: text(ident.deviceName) || text(ident.type?.value_localized) || 'Aparato Miele',
     type: text(ident.type?.value_localized), model: text(ident.deviceIdentLabel?.techType),
@@ -539,7 +548,7 @@ function mieleDevice(id, d) {
     statusRaw: Number.isInteger(state.status?.value_raw) ? state.status.value_raw : null,
     program: text(state.ProgramID?.value_localized), phase: text(state.programPhase?.value_localized),
     remaining: remaining > 0 ? remaining : null, elapsed: elapsed > 0 ? elapsed : null, extras,
-    failure: state.signalFailure === true, info: state.signalInfo === true,
+    failure: state.signalFailure === true, info: state.signalInfo === true, door: state.signalDoor === true,
     temperatures: (Array.isArray(state.temperature) ? state.temperature : []).filter(t => t && t.value_raw !== -32768 && num(t.value_localized) !== null).map(t => ({ value: t.value_localized, unit: text(t.unit) })),
     targets: (Array.isArray(state.targetTemperature) ? state.targetTemperature : []).filter(t => t && t.value_raw !== -32768 && num(t.value_localized) !== null).map(t => ({ zone: Number.isInteger(t.zone) ? t.zone : null, value: t.value_localized, unit: text(t.unit) }))
   };

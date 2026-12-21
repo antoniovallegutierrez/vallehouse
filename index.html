@@ -137,7 +137,9 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .shgood{border-left:4px solid #34d399}
 .shwarn{border-left:4px solid #fbbf24}
 .shalarm{border-left:4px solid #f87171;background:rgba(127,29,29,.6)}
-#placaBanner .placaBig{font-size:24px;font-weight:800;letter-spacing:-.5px}
+.card .placaState{margin-top:6px;padding:8px 10px;border-radius:12px;background:#334155;color:#94a3b8;font-size:20px;font-weight:800;letter-spacing:-.5px;text-align:center}
+.card .placaState.on{background:#b91c1c;color:#fff}
+#login #faceid{margin-top:10px;background:none;border:1px solid #334155;color:#e2e8f0}
 #shState,#snState{margin-bottom:16px}
 .sndev{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:12px 14px;margin-bottom:12px}
 .snroom h3{margin:24px 0 12px;color:#93c5fd;overflow-wrap:anywhere}
@@ -167,16 +169,16 @@ input,select{max-width:100%}
   <label>Usuario<input id="did" autocapitalize="none" autocomplete="username" required></label>
   <label>Contraseña<input id="dpw" type="password" autocomplete="current-password" required></label>
   <button>Entrar</button>
-  <button type="button" id="faceid" hidden>Entrar con Face ID</button>
+  <button type="button" id="faceid" hidden> Entrar con Face ID</button>
 </form>
 <div id="main" hidden>
   <section id="v_home">
-  <div class="alog" id="placaBanner" hidden></div>
   <h2>Módulos</h2>
   <div class="cards">
     <button class="card" data-v="freezer"><div class="ic">🧊</div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
-    <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic">🔔</div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
+    <button class="card" data-v="miele"><div class="ic">🍳</div><div class="t">Placa</div><div class="placaState" id="placaState">—</div></button>
     <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
+    <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic">🔔</div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
     <button class="card" data-v="switchbot"><div class="ic">🌬️</div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic">💡</div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic">🌡️</div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
@@ -623,7 +625,7 @@ async function homeStatus() {
   })();
   (async () => {
     try { await placaStatus(); }
-    catch (e) { if (e.message !== 'login' && current()) $('placaBanner').hidden = true; }
+    catch (e) { if (e.message !== 'login' && current()) $('placaState').textContent = '—'; }
   })();
 }
 function placaOn(hob) {
@@ -638,26 +640,15 @@ function placaOn(hob) {
   return null;
 }
 async function placaStatus() {
-  const el = $('placaBanner');
+  const el = $('placaState');
   const s = session(); if (!s) return;
   const { r, d } = await apiFetch('/miele/placa', { headers: { authorization: 'Bearer ' + s.token } });
   if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); showLogin(); throw new Error('login'); }
   if (!r.ok || d.error) throw new Error(d.error || r.status);
   const hob = d.connected ? d.hob : null;
-  if (!hob) { el.hidden = true; return; }
-  const on = placaOn(hob);
-  el.hidden = false;
-  el.className = on === true ? 'alog shalarm' : 'alog';
-  el.replaceChildren();
-  if (on === true) {
-    const big = document.createElement('div'); big.className = 'placaBig'; big.textContent = '⚠ PLACA ENCENDIDA';
-    const sub = document.createElement('div'); sub.textContent = [hob.name, hob.status].filter(Boolean).join(' · ');
-    el.append(big, sub);
-  } else if (on === false) {
-    el.textContent = 'Placa apagada';
-  } else {
-    el.textContent = 'Placa: estado no disponible (' + (hob.status || 'sin estado') + ')';
-  }
+  const on = hob ? placaOn(hob) : null;
+  el.classList.toggle('on', on === true);
+  el.textContent = !hob ? '—' : on === true ? 'ENCENDIDA' : on === false ? 'Apagada' : 'Sin datos';
 }
 function showLogin() { $('login').hidden = false; $('main').hidden = true; $('back').hidden = true; $('refresh').hidden = true; }
 function showMain() {
@@ -1040,7 +1031,7 @@ function renderMiele() {
     const parts = (d.temperatures || []).map(t => t.value.toLocaleString('es-ES') + unit(t.unit));
     const goals = (d.targets || []).map(t => t.value.toLocaleString('es-ES') + unit(t.unit) + ((d.targets || []).length > 1 && t.zone !== null ? ' (zona ' + t.zone + ')' : ''));
     temperatures.textContent = parts.join(' · ') + (goals.length ? (parts.length ? ' · ' : '') + 'Objetivo: ' + goals.join(' · ') : '');
-    const alert = document.createElement('div'); alert.className = d.failure ? 'alog shalarm' : 'note'; alert.textContent = d.failure ? 'Miele indica una avería. Revisa el aparato.' : d.info ? 'El aparato indica un aviso. Revísalo en Miele.' : '';
+    const alert = document.createElement('div'); alert.className = d.door || d.failure ? 'alog shalarm' : 'note'; alert.textContent = d.door ? 'Puerta abierta' : d.failure ? 'Miele indica una avería. Revisa el aparato.' : d.info ? 'El aparato indica un aviso. Revísalo en Miele.' : '';
     const controls = document.createElement('div'); controls.className = 'bar'; controls.style.flexWrap = 'wrap';
     const button = document.createElement('button'); button.className = 'small'; button.textContent = 'Ver controles'; button.disabled = busy || mieleStale;
     button.onclick = async () => {
