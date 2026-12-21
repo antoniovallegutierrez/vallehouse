@@ -144,7 +144,7 @@ async function setMode(up, env, eco, overrides) {
   const vals = {};
   for (const b of await roomBases(up)) vals[b + 11] = eco ? ECO_TEMP : HOME_TEMP;
   const all = Object.assign(vals, overrides);
-  // The module rewrites every setpoint about a minute after a mode change; the cron puts ours back then.
+  // Room updates can arrive separately after a mode change; keep checking beyond the first matching read.
   if (env.AUDIT && typeof env.AUDIT.put === 'function') await env.AUDIT.put('heat_fix', JSON.stringify({ at: Date.now() + Number(env.HEAT_FIX_DELAY_MS ?? 75000), temps: all }));
   await sleep(Number(env.MODE_DELAY_MS ?? 3000));
   await writeConfirmed(up, all, Number(env.MODE_VERIFY_MS ?? 2000), 3);
@@ -172,25 +172,26 @@ async function runSchedules(env) {
     const sched = JSON.parse(await env.AUDIT.get('sched') || '[]');
     const { now, dow } = madridNow();
     const starts = sched.filter(s => s.time === now && startsOn(s, dow)), ends = sched.filter(s => s.end === now && endsOn(s, dow));
-    // A mode change makes the module rewrite every setpoint about a minute later: put ours back once it has.
+    // Keep the existing five-minute expiry window, even if the first delayed read already matches.
     const fix = JSON.parse(await env.AUDIT.get('heat_fix') || 'null');
     const expired = fix && Date.now() > Number(fix.at) + 300000;
     if (expired) await env.AUDIT.delete('heat_fix');
     const due = fix && !expired && Date.now() >= Number(fix.at);
     if (!starts.length && !ends.length && !due) return;
     if (due) {
-      up = await uponorSession(env);
-      const got = await up.read(Object.keys(fix.temps));
-      const missing = Object.fromEntries(Object.entries(fix.temps).filter(([id, v]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - v) > 0.05));
-      if (Object.keys(missing).length) {
-        await up.write(missing);
-        await sleep(3000);
-        const chk = await up.read(Object.keys(missing));
-        const left = Object.fromEntries(Object.entries(missing).filter(([id, v]) => !Number.isFinite(Number(chk[id])) || Math.abs(Number(chk[id]) - v) > 0.05));
-        if (Object.keys(left).length) await up.write(left);
+      try {
+        up = await uponorSession(env);
+        const got = await up.read(Object.keys(fix.temps));
+        const missing = Object.fromEntries(Object.entries(fix.temps).filter(([id, v]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - v) > 0.05));
+        if (Object.keys(missing).length) {
+          await writeConfirmed(up, missing, Number(env.MODE_VERIFY_MS ?? 2000), 3);
+          await logAct(env, 'robot', 'repuso y confirmó ' + Object.keys(missing).length + ' temperaturas tras el cambio de modo de Uponor');
+        }
+      } catch (e) {
+        await logAct(env, 'robot', 'error al reponer temperaturas: ' + (e.message || e));
+        if (up) up.close();
+        up = null;
       }
-      await env.AUDIT.delete('heat_fix');
-      await logAct(env, 'robot', Object.keys(missing).length ? 'repuso ' + Object.keys(missing).length + ' consignas que Uponor pisó al cambiar de modo' : 'consignas confirmadas tras el cambio de modo de Uponor');
     }
     if (starts.length || ends.length) {
       up = up || await uponorSession(env);
@@ -212,7 +213,7 @@ async function runSchedules(env) {
         if (Object.keys(v).length) { await writeConfirmed(up, v); written = v; }
         action = 'fin de ' + ends.map(s => s.name).join(', ') + ': conserva los horarios activos; salas sin otro horario a ' + HOME_TEMP + '°';
       }
-      if (fix && !expired && !due && written) await env.AUDIT.put('heat_fix', JSON.stringify({ at: fix.at, temps: Object.assign({}, fix.temps, written) }));
+      if (fix && !expired && written) await env.AUDIT.put('heat_fix', JSON.stringify({ at: fix.at, temps: Object.assign({}, fix.temps, written) }));
       await logAct(env, 'robot', 'horario: ' + action);
       up.close(); up = null;
       await notifySchedules(env, 'Calefacción programada', (starts.length ? 'Se ha iniciado: ' : 'Se ha finalizado: ') + action + (starts.length && ends.length ? '. Finaliza también: ' + ends.map(s => s.name).join(', ') : ''), 'heating');
@@ -1302,10 +1303,15 @@ export default {
       if (path === '/heating/fix') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
         if (!env.AUDIT || typeof env.AUDIT.put !== 'function') return json({ error: 'falta el KV AUDIT' }, 500);
-        const { temps } = await req.json();
+        const { temps, update } = await req.json();
         const clean = Object.fromEntries(Object.entries(temps || {}).filter(([id, v]) => /^\d+$/.test(id) && typeof v === 'number' && v >= 5 && v <= 35).slice(0, 48));
         if (!Object.keys(clean).length) return json({ error: 'datos no válidos' }, 400);
-        await env.AUDIT.put('heat_fix', JSON.stringify({ at: Date.now() + Number(env.HEAT_FIX_DELAY_MS ?? 75000), temps: clean }));
+        if (update === true) {
+          const fix = JSON.parse(await env.AUDIT.get('heat_fix') || 'null');
+          if (fix && Date.now() <= Number(fix.at) + 300000) await env.AUDIT.put('heat_fix', JSON.stringify({ at: fix.at, temps: { ...fix.temps, ...clean } }));
+        } else {
+          await env.AUDIT.put('heat_fix', JSON.stringify({ at: Date.now() + Number(env.HEAT_FIX_DELAY_MS ?? 75000), temps: clean }));
+        }
         return json({ ok: true });
       }
       if (path === '/sched') {

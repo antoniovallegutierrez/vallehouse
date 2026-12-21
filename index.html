@@ -61,7 +61,20 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .card{background:rgba(31,41,55,.65);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.06);border-radius:20px;padding:22px 16px;color:#fff;text-align:left;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .card:active{transform:scale(.96)}
 .card:disabled{opacity:.35}
-.card .ic{font-size:36px;line-height:1}
+.card .ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(145deg,var(--c1,#64748b),var(--c2,#334155));box-shadow:0 8px 18px -8px var(--c1,#000),inset 0 1px 0 rgba(255,255,255,.28)}
+.card .ic svg{width:28px;height:28px;fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
+.card[data-v=freezer]{--c1:#38bdf8;--c2:#1d4ed8}
+.card[data-v=placa]{--c1:#fb7185;--c2:#be123c}
+.card[data-v=heating]{--c1:#fb923c;--c2:#c2410c}
+.card[data-v=portal]{--c1:#a78bfa;--c2:#6d28d9}
+.card[data-v=switchbot]{--c1:#22d3ee;--c2:#0e7490}
+.card[data-v=lights]{--c1:#facc15;--c2:#ca8a04}
+.card[data-v=shelly]{--c1:#34d399;--c2:#047857}
+.card[data-v=awning]{--c1:#f472b6;--c2:#be185d}
+.card[data-v=miele]{--c1:#94a3b8;--c2:#475569}
+.card[data-v=lavavajillas]{--c1:#60a5fa;--c2:#1e40af}
+.card[data-v=notifications]{--c1:#f87171;--c2:#b91c1c}
+.card[data-v=admin],.card[data-v=audit]{--c1:#9ca3af;--c2:#374151}
 .card .t{font-weight:700;font-size:16px;margin-top:10px}
 .card .d{font-size:13px;color:#9ca3af;margin-top:3px}
 .card{position:relative}
@@ -180,6 +193,21 @@ input,select{max-width:100%}
 .card .fzcard{font-size:30px;font-weight:800;margin-top:6px;color:#93c5fd;letter-spacing:-1px;white-space:nowrap}
 </style></head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-freezer" viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M9 3.5l3 2 3-2M9 20.5l3-2 3 2M3.6 10.5l2.6-2-.4-3.2M20.4 13.5l-2.6 2 .4 3.2M3.6 13.5l2.6 2-.4 3.2M20.4 10.5l-2.6-2 .4-3.2"/></symbol>
+<symbol id="i-placa" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="2.6"/><circle cx="15.5" cy="8.5" r="2"/><circle cx="8.5" cy="15.5" r="2"/><circle cx="15.5" cy="15.5" r="2.6"/></symbol>
+<symbol id="i-heating" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="11" rx="2"/><path d="M7.5 8v11M12 8v11M16.5 8v11M5 21v-2M19 21v-2M8 2c-1 1.4 1 2 0 3.6M12 2c-1 1.4 1 2 0 3.6M16 2c-1 1.4 1 2 0 3.6"/></symbol>
+<symbol id="i-portal" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><circle cx="12" cy="8" r="2.5"/><path d="M9.5 14h5M9.5 17.5h5"/></symbol>
+<symbol id="i-ac" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="8" rx="2"/><path d="M6 9h12M7.5 15c0 1.5-1 2.2-1 4M12 15v4.5M16.5 15c0 1.5 1 2.2 1 4"/></symbol>
+<symbol id="i-lights" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></symbol>
+<symbol id="i-sensors" viewBox="0 0 24 24"><path d="M8 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0zM10 10v6.5M16 8a4 4 0 0 1 0 6M18.5 5.5a7.5 7.5 0 0 1 0 11"/></symbol>
+<symbol id="i-awning" viewBox="0 0 24 24"><path d="M3 4h18M4.5 4L3 10.5h18L19.5 4M3 10.5c1.1 1.4 3.4 1.4 4.5 0 1.1 1.4 3.4 1.4 4.5 0 1.1 1.4 3.4 1.4 4.5 0 1.1 1.4 3.4 1.4 4.5 0M9 4l-1 6.5M15 4l1 6.5M5 13v8M19 13v8M2 21h20"/></symbol>
+<symbol id="i-washer" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2.5"/><path d="M4 6.5h16M7 4.3h.01M10 4.3h.01"/><circle cx="12" cy="14" r="4.8"/><path d="M9.3 14.6c.9.8 1.8.8 2.7 0s1.8-.8 2.7 0"/></symbol>
+<symbol id="i-dishwasher" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2.5"/><path d="M4 6.5h16M7 4.3h4M15.5 4.3h1.5M6.5 18.5h11"/><ellipse cx="9" cy="14" rx="1.3" ry="3.4"/><ellipse cx="12" cy="13.6" rx="1.3" ry="3.9"/><ellipse cx="15" cy="14" rx="1.3" ry="3.4"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21a2 2 0 0 0 4 0"/></symbol>
+<symbol id="i-admin" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+<symbol id="i-audit" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 2h6v4H9zM9 11h6M9 15h6M9 19h3"/></symbol>
+</defs></svg>
 <h1><img src="icon.png?v=2" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
 <div id="status"></div>
 <form id="login" hidden>
@@ -192,23 +220,24 @@ input,select{max-width:100%}
   <section id="v_home">
   <h2>Módulos</h2>
   <div class="cards">
-    <button class="card" data-v="freezer"><div class="ic">🧊</div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
-    <button class="card" data-v="placa"><div class="ic">🍳</div><div class="t">Placa</div><div class="placaState" id="placaState">—</div></button>
-    <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic">🔥</div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
-    <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic">🔔</div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
-    <button class="card" data-v="switchbot"><div class="ic">🌬️</div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
-    <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic">💡</div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
-    <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic">🌡️</div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
-    <button class="card" data-v="awning"><div class="ic">⛱️</div><div class="t">Toldo</div><div class="d">Pulsar el botón del toldo</div></button>
-    <button class="card" data-v="miele"><div class="ic">🧺</div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
-    <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic">📣</div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
-    <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic">⚙️</div><div class="t">Admin</div><div class="d">Administración</div></button>
+    <button class="card" data-v="freezer"><div class="ic"><svg aria-hidden="true"><use href="#i-freezer"/></svg></div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
+    <button class="card" data-v="placa"><div class="ic"><svg aria-hidden="true"><use href="#i-placa"/></svg></div><div class="t">Placa</div><div class="placaState" id="placaState">—</div></button>
+    <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-heating"/></svg></div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
+    <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-portal"/></svg></div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
+    <button class="card" data-v="switchbot"><div class="ic"><svg aria-hidden="true"><use href="#i-ac"/></svg></div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
+    <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-lights"/></svg></div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
+    <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-sensors"/></svg></div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
+    <button class="card" data-v="awning"><div class="ic"><svg aria-hidden="true"><use href="#i-awning"/></svg></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
+    <button class="card" data-v="miele"><div class="ic"><svg aria-hidden="true"><use href="#i-washer"/></svg></div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
+    <button class="card" data-v="lavavajillas"><div class="ic"><svg aria-hidden="true"><use href="#i-dishwasher"/></svg></div><div class="t">Lavavajillas</div><div class="d" id="dwCard">Estado y controles</div></button>
+    <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic"><svg aria-hidden="true"><use href="#i-bell"/></svg></div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
+    <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic"><svg aria-hidden="true"><use href="#i-admin"/></svg></div><div class="t">Admin</div><div class="d">Administración</div></button>
   </div>
   </section>
   <section id="v_admin" hidden>
   <h2>Admin</h2>
   <div class="cards">
-    <button class="card" data-v="audit"><div class="ic">📋</div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
+    <button class="card" data-v="audit"><div class="ic"><svg aria-hidden="true"><use href="#i-audit"/></svg></div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
   </div>
   </section>
   <section id="v_heating" hidden>
@@ -282,11 +311,11 @@ input,select{max-width:100%}
   <div class="alog note">Cada botón pulsa el termostato Daikin de esa sala con la duración configurada en SwitchBot (2 segundos). Enciende la bomba de calor en invierno o el aire en verano, según el termostato.</div>
   </section>
   <section id="v_awning" hidden>
-  <h2>Toldo</h2>
+  <h2>Toldo de la terraza</h2>
   <div class="bigbtns" id="awList" style="flex-wrap:wrap"></div>
   <div class="alog" id="awState" role="status" aria-live="polite">Buscando pulsadores…</div>
   <button class="small" id="awRefresh">Actualizar dispositivos</button>
-  <div class="alog note">Aparecen aquí los Bots de SwitchBot con «toldo» en el nombre. Cada toque envía una sola pulsación.</div>
+  <div class="alog note">Toldo Somfy de la terraza. Se acciona con el pulsador SwitchBot que tenga «toldo» en el nombre; cada toque envía una sola pulsación.</div>
   </section>
   <section id="v_freezer" hidden>
   <h2>Temperatura congelador</h2>
@@ -330,6 +359,12 @@ input,select{max-width:100%}
   <div class="alog" id="plState" role="status" aria-live="polite">Consultando…</div>
   <div id="plDevices"></div>
   <div class="alog note">Estado consultado al abrir, al volver a la app, al recuperar Internet y cada minuto mientras estás aquí. «Ver controles» consulta las acciones disponibles en ese momento. Cada orden pide confirmación.</div>
+  </section>
+  <section id="v_lavavajillas" hidden>
+  <h2>Lavavajillas</h2>
+  <div class="alog" id="dwState" role="status" aria-live="polite">Consultando…</div>
+  <div id="dwDevices"></div>
+  <div class="alog note">«Ver controles» muestra todas las acciones que Miele permite en ese momento, incluidos los programas y el inicio diferido cuando estén disponibles. Cada orden pide confirmación. Puede ser necesario activar MobileStart en el aparato. El estado se consulta cada minuto mientras estás aquí; no es una medición en directo.</div>
   </section>
   <section id="v_notifications" hidden>
   <h2>Notificaciones en este móvil</h2>
@@ -513,6 +548,8 @@ function setSp(r, v) {
       if (timers[r.base] !== timer) return;
       const target = r.sp;
       await write({ [r.base + 11]: target });
+      try { await api('/heating/fix', { method: 'POST', body: JSON.stringify({ temps: { [r.base + 11]: target }, update: true }) }); }
+      catch { status('Temperatura enviada, pero no se pudo actualizar la comprobación pendiente. Revisa la sala en unos minutos.', true); return; }
       status('Guardado: ' + r.name + ' ' + target.toFixed(1) + '°');
       logAct('cambió ' + r.name + ' a ' + target.toFixed(1) + '°');
     })();
@@ -552,7 +589,7 @@ async function setEco(v) {
     if (!rooms.length) await discover();
     await write({ [ECO]: v });
     // The module rewrites every room setpoint about a minute after the mode changes: ours must land
-    // after it, and the worker puts them back once more when that rewrite has happened.
+    // after it, and the worker keeps checking for later room updates for a few minutes.
     await new Promise(r => setTimeout(r, 3000));
     const vals = {};
     for (const r of rooms) vals[r.base + 11] = t;
@@ -594,9 +631,10 @@ function showView(v) {
   $('v_freezer').hidden = v !== 'freezer';
   $('v_miele').hidden = v !== 'miele';
   $('v_placa').hidden = v !== 'placa';
+  $('v_lavavajillas').hidden = v !== 'lavavajillas';
   $('back').hidden = v === 'home';
-  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele'].includes(v);
-  $('refresh').disabled = v === 'miele' ? mieleLoading || mieleBusy : v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
+  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele', 'placa', 'lavavajillas'].includes(v);
+  $('refresh').disabled = mieleView(v) ? mieleLoading || mieleBusy : v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
 }
 
 function setDot(v, state) {
@@ -660,6 +698,14 @@ async function homeStatus() {
   (async () => {
     try { await placaStatus(); }
     catch (e) { if (e.message !== 'login' && current()) $('placaState').textContent = '—'; }
+  })();
+  (async () => {
+    try {
+      const data = await api('/miele/lavavajillas');
+      if (!current()) return;
+      const d = data.connected ? data.dw : null;
+      $('dwCard').textContent = !data.connected ? 'Cuenta sin conectar' : !d ? 'No encontrado' : [d.status, d.program, Number.isFinite(d.remaining) ? d.remaining + ' min restantes' : ''].filter(Boolean).join(' · ');
+    } catch (e) { if (e.message !== 'login' && current()) $('dwCard').textContent = 'No disponible'; }
   })();
 }
 function placaOn(hob) {
@@ -1188,13 +1234,16 @@ $('hueConnect').onclick = async () => {
 };
 let mieleDevices = [], mieleLoading = false, mieleBusy = false, mieleStale = true, mieleConnected = false;
 const mieleIsHob = d => /placa|inducci|hob/i.test([d.type, d.name].filter(Boolean).join(' '));
+const mieleIsDishwasher = d => /lavavajillas|dishwasher|vajilla/i.test([d.type, d.name].filter(Boolean).join(' '));
+const mieleView = v => ['miele', 'placa', 'lavavajillas'].includes(v);
 function renderMiele() {
   const box = $('mlDevices'); box.replaceChildren();
   const plBox = $('plDevices'); plBox.replaceChildren();
+  const dwBox = $('dwDevices'); dwBox.replaceChildren();
   const busy = mieleLoading || mieleBusy;
   $('mlConnect').hidden = $('mlConnectNote').hidden = session()?.user !== 'antonio' || mieleConnected;
   $('mlConnect').disabled = busy;
-  if (view === 'miele' || view === 'placa') $('refresh').disabled = busy;
+  if (mieleView(view)) $('refresh').disabled = busy;
   for (const d of mieleDevices) {
     const card = document.createElement('div'); card.className = 'sndev';
     const title = document.createElement('h3'); title.textContent = d.name;
@@ -1258,12 +1307,13 @@ function renderMiele() {
       }
     };
     controls.appendChild(button); card.append(title, model, state, program, temperatures, alert, remote, controls);
-    (mieleIsHob(d) ? plBox : box).appendChild(card);
+    (mieleIsHob(d) ? plBox : mieleIsDishwasher(d) ? dwBox : box).appendChild(card);
   }
   if (mieleDevices.length && !plBox.childElementCount) plBox.innerHTML = '<div class="alog note">No se encontró la placa entre tus aparatos Miele.</div>';
-  if (mieleDevices.length && !box.childElementCount) box.innerHTML = '<div class="alog note">La placa tiene su propio módulo en el inicio.</div>';
+  if (mieleDevices.length && !dwBox.childElementCount) dwBox.innerHTML = '<div class="alog note">No se encontró el lavavajillas entre tus aparatos Miele.</div>';
+  if (mieleDevices.length && !box.childElementCount) box.innerHTML = '<div class="alog note">La placa y el lavavajillas tienen sus propios módulos en el inicio.</div>';
 }
-const mlStatus = m => { $('mlState').textContent = m; $('plState').textContent = m; };
+const mlStatus = m => { $('mlState').textContent = m; $('plState').textContent = m; $('dwState').textContent = m; };
 async function loadMiele() {
   if (mieleLoading || mieleBusy || !session()) return;
   mieleLoading = true; renderMiele(); mlStatus('Consultando Miele…');
@@ -1652,7 +1702,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'lights') loadHue();
   if (c.dataset.v === 'notifications') loadPush();
   if (c.dataset.v === 'freezer') loadFreezer(true);
-  if (c.dataset.v === 'miele' || c.dataset.v === 'placa') loadMiele();
+  if (mieleView(c.dataset.v)) loadMiele();
 };
 $('back').onclick = () => { showView('home'); status(''); homeStatus(); };
 $('logout').onclick = async () => {
@@ -1661,9 +1711,9 @@ $('logout').onclick = async () => {
   $('logout').disabled = true;
   try { await removePush(); } catch {}
   localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('fzCard').textContent = '—'; $('sbList').replaceChildren(); $('awList').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
-  mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren();
+  mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren(); $('plDevices').replaceChildren(); $('dwDevices').replaceChildren(); $('dwCard').textContent = 'Estado y controles';
 };
-$('refresh').onclick = () => { if (view === 'miele' || view === 'placa') loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
+$('refresh').onclick = () => { if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 function refreshVisible() {
@@ -1676,7 +1726,7 @@ function refreshVisible() {
   else if (view === 'freezer') loadFreezer();
   else if (view === 'portal') { loadCm(); loadHistory(); }
   else if (view === 'switchbot' || view === 'awning') loadBots();
-  else if (view === 'miele' || view === 'placa') loadMiele();
+  else if (mieleView(view)) loadMiele();
 }
 let appHash = null;
 async function checkAppVersion() {
@@ -1702,7 +1752,7 @@ setInterval(() => { if (view === 'lights' && !document.hidden && session() && !h
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
-setInterval(() => { if ((view === 'miele' || view === 'placa') && !document.hidden && session()) loadMiele(); }, 60000);
+setInterval(() => { if (mieleView(view) && !document.hidden && session()) loadMiele(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 checkAppVersion();
 faceIdAvailable().then(ok => { $('faceid').hidden = !ok; });
@@ -1710,7 +1760,7 @@ if (creds() && session()) {
   const target = new URLSearchParams(location.search).get('v');
   if (target === 'heating') { showView(target); refresh(); loadSched(); }
   if (target === 'portal') { showView(target); loadCm(); loadCmSched(); loadHistory(); }
-  if (target === 'miele' || target === 'placa') { showView(target); loadMiele(); }
+  if (mieleView(target)) { showView(target); loadMiele(); }
 }
 </script>
 </body>
