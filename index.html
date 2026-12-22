@@ -219,7 +219,9 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .shalarm{border-left:4px solid #f87171;background:rgba(127,29,29,.6)}
 .card .placaState{margin-top:6px;padding:8px 10px;border-radius:12px;background:#334155;color:#94a3b8;font-size:20px;font-weight:800;letter-spacing:-.5px;text-align:center}
 .card .placaState.on{background:#b91c1c;color:#fff}
-#login #faceid{margin-top:10px;background:none;border:1px solid #334155;color:#e2e8f0}
+#login p{margin:0 0 12px;color:#cbd5e1}#login details{margin-top:16px;color:#cbd5e1}#login summary{cursor:pointer;padding:6px 0}#inviteBox{margin-top:14px}
+#stepBox{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:50}#stepBox>div{background:#1f2937;border-radius:16px;padding:18px;width:min(320px,90%)}#stepBox button{width:100%;padding:14px;margin-top:8px;border-radius:12px;font-weight:600;background:#2563eb;color:#fff;border:0}#stepBox.lock{background:#0b1220}#stepBox .no{background:none;border:1px solid #334155;color:#e2e8f0}
+#v_access select,#v_access button{padding:10px;border-radius:10px;margin:4px 4px 4px 0;font-size:15px}#invOut{word-break:break-all;margin:8px 0}#invOut code{display:block;margin:6px 0;font-size:12px;color:#93c5fd}.acc{background:#1f2937;border-radius:12px;padding:10px;margin:8px 0;display:flex;justify-content:space-between;align-items:center;gap:8px}.acc small{color:#94a3b8}.accWarn{color:#fbbf24}
 #shState,#snState{margin-bottom:16px}
 .sndev{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:12px 14px;margin-bottom:12px}
 .snroom h3{margin:24px 0 12px;color:#93c5fd;overflow-wrap:anywhere}
@@ -246,10 +248,13 @@ input,select{max-width:100%}
 <h1><img src="icon.png?v=2" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
 <div id="status"></div>
 <form id="login" hidden>
-  <label>Usuario<input id="did" autocapitalize="none" autocomplete="username" required></label>
-  <label>Contraseña<input id="dpw" type="password" autocomplete="current-password" required></label>
-  <button>Entrar</button>
-  <button type="button" id="faceid" hidden> Entrar con Face ID</button>
+  <p>Entra con Face ID o con la huella de tu aparato.</p>
+  <button type="button" id="faceid">Entrar con Face ID</button>
+  <div id="inviteBox" hidden><p id="inviteText"></p><button type="button" id="inviteGo">Registrar este aparato</button></div>
+  <details id="recovery"><summary>Recuperar acceso (solo Antonio)</summary>
+    <label>Código de recuperación<input id="rcode" type="password" autocomplete="off" autocapitalize="none"></label>
+    <button>Registrar este aparato</button>
+  </details>
 </form>
 <div id="main" hidden>
   <section id="v_home">
@@ -273,7 +278,16 @@ input,select{max-width:100%}
   <h2>Admin</h2>
   <div class="cards">
     <button class="card" data-v="audit"><div class="ic"><img src="icons/auditoria.png" alt=""></div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
+    <button class="card" data-v="access"><div class="ic"><img src="icons/admin.png" alt=""></div><div class="t">Accesos</div><div class="d">Aparatos e invitaciones</div></button>
   </div>
+  </section>
+  <section id="v_access" hidden>
+  <h2>Accesos</h2>
+  <h3>Invitar a un aparato nuevo</h3>
+  <div><select id="invUser" aria-label="Usuario"></select><button id="invMake">Crear invitación</button></div>
+  <div id="invOut"></div>
+  <h3>Aparatos registrados</h3>
+  <div id="accList"></div>
   </section>
   <section id="v_heating" hidden>
   <div class="bar"><button id="home">En casa (19°)</button><button id="away">ECO (15°)</button></div>
@@ -658,7 +672,7 @@ async function setEco(v) {
 }
 function showView(v) {
   if (v !== view) for (const c of apiStreams) c.abort();
-  if ((v === 'admin' || v === 'audit') && session()?.user !== 'antonio') v = 'home';
+  if ((v === 'admin' || v === 'audit' || v === 'access') && session()?.user !== 'antonio') v = 'home';
   if (v !== 'heating' && !scheduleSaving) { $('schedForm').hidden = true; scEditing = null; }
   if (v !== 'portal' && !scheduleSaving) { $('cmForm').hidden = true; cmEditing = null; }
   view = v;
@@ -667,6 +681,7 @@ function showView(v) {
   $('v_heating').hidden = v !== 'heating';
   $('v_portal').hidden = v !== 'portal';
   $('v_audit').hidden = v !== 'audit';
+  $('v_access').hidden = v !== 'access';
   $('v_switchbot').hidden = v !== 'switchbot';
   $('v_awning').hidden = v !== 'awning';
   $('v_shelly').hidden = v !== 'shelly';
@@ -793,11 +808,75 @@ function logAct(a) {
   apiFetch('/log', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ action: a }) }).catch(() => {});
 }
 
+let stepTok = null, stepWait = null, inviteCode = null;
+const needsStep = (path, opts) => path === '/open' || path === '/audit' || path.startsWith('/admin/') || (path === '/cmode' && opts.method === 'POST');
+function deviceLabel() {
+  const ua = navigator.userAgent;
+  const d = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Aparato';
+  return d + ' · ' + new Date().toLocaleDateString('es-ES');
+}
+function credGet(d) {
+  return navigator.credentials.get({ publicKey: {
+    challenge: b64uDec(d.challenge), rpId: d.rpId,
+    allowCredentials: (d.allowCredentials || []).map(c => ({ type: 'public-key', id: b64uDec(c.id) })),
+    userVerification: 'required', timeout: 60000
+  } });
+}
+const assertionBody = cred => JSON.stringify({ id: cred.id, clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.authenticatorData), signature: b64u(cred.response.signature), userHandle: cred.response.userHandle ? b64u(cred.response.userHandle) : null });
+function startSession(d) {
+  localStorage.setItem('vh', JSON.stringify({ token: d.token, user: d.user }));
+  localStorage.setItem('uhome', JSON.stringify(d.uponor));
+  stepTok = d.step ? { t: d.step, exp: d.exp, user: d.user } : null;
+  rooms = []; if (sock) { sock.close(); sock = null; }
+  showMain();
+}
+// Face ID needs a fresh tap on iPhone, so the confirmation always starts from a button in this dialog.
+function stepUp(lock = false) {
+  if (stepWait) return stepWait;
+  stepWait = new Promise(resolve => {
+    const box = document.createElement('div'); box.id = 'stepBox'; if (lock) box.className = 'lock';
+    box.innerHTML = lock
+      ? '<div><p><b>Valle\'s House está bloqueada</b></p><p>Confirma que eres tú para usarla.</p><button type="button" class="go">Desbloquear con Face ID</button></div>'
+      : '<div><p>Para continuar, confirma que eres tú.</p><button type="button" class="go">Confirmar con Face ID</button><button type="button" class="no">Cancelar</button></div>';
+    document.body.appendChild(box);
+    const go = box.querySelector('.go');
+    const done = ok => { box.remove(); stepWait = null; resolve(ok); };
+    if (!lock) box.querySelector('.no').onclick = () => done(false);
+    go.onclick = async () => {
+      const s = session(); if (!s) return done(false);
+      go.disabled = true;
+      try {
+        const st = await apiFetchOnce('/webauthn/step/start', { method: 'POST', headers: { authorization: 'Bearer ' + s.token } });
+        if (st.r.status === 401) { done(false); return showLogin(); }
+        if (st.d.allowCredentials && !st.d.allowCredentials.length) { done(false); status('Este aparato ya no está registrado. Pide una invitación a Antonio.', true); return showLogin(); }
+        if (!st.r.ok || st.d.error) throw new Error(st.d.error || st.r.status);
+        const cred = await credGet(st.d);
+        const fin = await apiFetchOnce('/webauthn/step/finish', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: assertionBody(cred) });
+        if (!fin.r.ok || fin.d.error) throw new Error(fin.d.error || fin.r.status);
+        stepTok = { t: fin.d.step, exp: fin.d.exp, user: s.user };
+        done(true);
+      } catch (e) {
+        go.disabled = false;
+        status(e.name === 'NotAllowedError' ? 'Face ID cancelado. Pulsa de nuevo para reintentar.' : 'No se pudo confirmar: ' + (e.message || 'error'), true);
+      }
+    };
+  });
+  return stepWait;
+}
 async function apiFetch(path, opts = {}) {
+  const res = await apiFetchOnce(path, opts);
+  if (res.r.status !== 403 || res.d?.error !== 'reauth') return res;
+  stepTok = null;
+  if (!await stepUp()) return { r: { ok: false, status: 403 }, d: { error: 'Confirmación con Face ID cancelada' } };
+  return apiFetchOnce(path, opts);
+}
+async function apiFetchOnce(path, opts = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
+  const headers = { ...(opts.headers || {}) };
+  if (needsStep(path, opts) && stepTok && stepTok.user === session()?.user && stepTok.exp - 10000 > Date.now()) headers['x-step'] = stepTok.t;
   try {
-    const r = await fetch(API + path, { ...opts, signal: controller.signal });
+    const r = await fetch(API + path, { ...opts, headers, signal: controller.signal });
     const d = await r.json();
     return { r, d };
   } catch (e) {
@@ -808,35 +887,22 @@ async function apiFetch(path, opts = {}) {
 const apiReads = new Map();
 const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64uDec = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - String(s).length % 4) % 4)), c => c.charCodeAt(0));
-async function faceIdAvailable() {
-  try { return !!(window.PublicKeyCredential && window.isSecureContext && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }
-  catch { return false; }
-}
-async function faceIdOffer(user) {
-  try {
-    if (localStorage.getItem('vh_faceid:' + user) || !await faceIdAvailable()) return;
-    if (!confirm('¿Quieres usar Face ID para entrar la próxima vez en este móvil?')) { localStorage.setItem('vh_faceid:' + user, 'no'); return; }
-    status('Activando Face ID…');
-    const s = session(); if (!s) return;
-    const st = await apiFetch('/webauthn/register/start', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token } });
-    if (st.d.error) throw new Error(st.d.error);
-    const cred = await navigator.credentials.create({ publicKey: {
-      challenge: b64uDec(st.d.challenge), rp: st.d.rp,
-      user: { id: b64uDec(st.d.user.id), name: st.d.user.name, displayName: st.d.user.displayName },
-      pubKeyCredParams: st.d.pubKeyCredParams,
-      authenticatorSelection: st.d.authenticatorSelection,
-      excludeCredentials: (st.d.excludeCredentials || []).map(c => ({ type: 'public-key', id: b64uDec(c.id) })),
-      attestation: 'none', timeout: st.d.timeout || 60000
-    } });
-    if (!cred) return status('Activación cancelada');
-    const fin = await apiFetch('/webauthn/register/finish', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.token }, body: JSON.stringify({ id: cred.id, clientDataJSON: b64u(cred.response.clientDataJSON), attestationObject: b64u(cred.response.attestationObject) }) });
-    if (fin.d.error) throw new Error(fin.d.error);
-    localStorage.setItem('vh_faceid:' + user, '1');
-    status('Face ID activado. La próxima vez entra con «Entrar con Face ID».');
-  } catch (e) {
-    if (e.name === 'NotAllowedError') return status('Activación cancelada');
-    status('No se pudo activar Face ID: ' + (e.message || 'error'), true);
-  }
+async function registerDevice(payload) {
+  const st = await apiFetchOnce('/webauthn/register/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+  if (!st.r.ok || st.d.error) throw new Error(st.d.error || st.r.status);
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: b64uDec(st.d.challenge), rp: st.d.rp,
+    user: { id: b64uDec(st.d.user.id), name: st.d.user.name, displayName: st.d.user.displayName },
+    pubKeyCredParams: st.d.pubKeyCredParams,
+    authenticatorSelection: st.d.authenticatorSelection,
+    excludeCredentials: (st.d.excludeCredentials || []).map(c => ({ type: 'public-key', id: b64uDec(c.id) })),
+    attestation: 'none', timeout: st.d.timeout || 60000
+  } });
+  if (!cred) throw new Error('Registro cancelado');
+  const fin = await apiFetchOnce('/webauthn/register/finish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: cred.id, clientDataJSON: b64u(cred.response.clientDataJSON), attestationObject: b64u(cred.response.attestationObject), device: deviceLabel() }) });
+  if (!fin.r.ok || fin.d.error) throw new Error(fin.d.error || fin.r.status);
+  startSession(fin.d);
+  status('Aparato registrado. A partir de ahora entra con Face ID o con la huella.');
 }
 async function api(path, opts = {}) {
   const s = session();
@@ -2192,7 +2258,7 @@ async function loadAudit() {
   try {
     const { r, d } = await apiFetch('/audit', { headers: { authorization: 'Bearer ' + s.token } });
     if (r.status === 401) { status('Vuelve a entrar con tu usuario', true); return showLogin(); }
-    if (r.status === 403) { box.innerHTML = 'Solo el administrador puede ver esto.'; return; }
+    if (r.status === 403) { box.textContent = d.error === 'solo el administrador' ? 'Solo el administrador puede ver esto.' : (d.error || 'Sin permiso'); return; }
     if (d.error) { box.innerHTML = 'Error: ' + d.error; return; }
     auditEntries = d.entries || [];
     auditFilter = '';
@@ -2237,47 +2303,76 @@ function renderAudit() {
 function session() { try { return JSON.parse(localStorage.getItem('vh') || 'null'); } catch { return null; } }
 $('login').onsubmit = async e => {
   e.preventDefault();
-  status('Entrando…');
-  try {
-    const { r, d } = await apiFetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: $('did').value, pass: $('dpw').value }) });
-    if (r.status === 401) return status('Usuario o contraseña incorrectos', true);
-    if (!r.ok) throw new Error();
-    localStorage.setItem('vh', JSON.stringify({ token: d.token, user: d.user }));
-    localStorage.setItem('uhome', JSON.stringify(d.uponor));
-    $('dpw').value = '';
-    rooms = []; if (sock) { sock.close(); sock = null; }
-    showMain();
-    faceIdOffer(d.user);
-  } catch { status('Sin conexión. Inténtalo de nuevo.', true); }
+  const code = $('rcode').value.trim();
+  if (!code) return status('Escribe el código de recuperación', true);
+  status('Comprobando el código…');
+  try { await registerDevice({ recovery: code }); $('rcode').value = ''; $('recovery').open = false; }
+  catch (e) { status(e.name === 'NotAllowedError' ? 'Registro cancelado' : (e.message || 'No se pudo registrar'), true); }
+};
+$('inviteGo').onclick = async () => {
+  $('inviteGo').disabled = true; status('Registrando este aparato…');
+  try { await registerDevice({ invite: inviteCode }); inviteCode = null; $('inviteBox').hidden = true; }
+  catch (e) { status(e.name === 'NotAllowedError' ? 'Registro cancelado' : (e.message || 'No se pudo registrar'), true); }
+  finally { $('inviteGo').disabled = false; }
 };
 $('faceid').onclick = async () => {
-  const user = $('did').value.trim().toLowerCase();
-  if (!user) return status('Escribe tu usuario arriba y pulsa «Entrar con Face ID»', true);
   $('faceid').disabled = true;
   try {
-    const st = await apiFetch('/webauthn/login/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user }) });
-    if (st.d.error) throw new Error(st.d.error);
-    const cred = await navigator.credentials.get({ publicKey: {
-      challenge: b64uDec(st.d.challenge), rpId: st.d.rpId,
-      allowCredentials: (st.d.allowCredentials || []).map(c => ({ type: 'public-key', id: b64uDec(c.id) })),
-      userVerification: 'required', timeout: 60000
-    } });
+    const st = await apiFetchOnce('/webauthn/login/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    if (!st.r.ok || st.d.error) throw new Error(st.d.error || st.r.status);
+    const cred = await credGet(st.d);
     if (!cred) return status('Entrada cancelada', true);
-    const fin = await apiFetch('/webauthn/login/finish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-      id: cred.id, clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.authenticatorData),
-      signature: b64u(cred.response.signature), userHandle: cred.response.userHandle ? b64u(cred.response.userHandle) : null }) });
-    if (fin.r.status === 401 && fin.d.error === 'no activado') return status('Este móvil no tiene Face ID activado para ese usuario. Entra con tu contraseña y actívalo.', true);
+    const fin = await apiFetchOnce('/webauthn/login/finish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: assertionBody(cred) });
+    if (fin.r.status === 401 && fin.d.error === 'no activado') return status('Este aparato no está registrado. Pide a Antonio una invitación.', true);
     if (fin.r.status === 401) return status('Face ID no reconocido. Inténtalo de nuevo.', true);
     if (!fin.r.ok || fin.d.error) throw new Error(fin.d.error || fin.r.status);
-    localStorage.setItem('vh', JSON.stringify({ token: fin.d.token, user: fin.d.user }));
-    localStorage.setItem('uhome', JSON.stringify(fin.d.uponor));
-    $('dpw').value = '';
-    rooms = []; if (sock) { sock.close(); sock = null; }
-    showMain();
+    startSession(fin.d);
   } catch (e) {
-    if (e.name === 'NotAllowedError') status('Face ID cancelado o sin llave en este móvil. Si nunca lo activaste, entra con tu contraseña.', true);
+    if (e.name === 'NotAllowedError') status('Face ID cancelado o este aparato no tiene llave. Si es un aparato nuevo, pide una invitación a Antonio.', true);
     else status('No se pudo entrar con Face ID: ' + (e.message || 'error'), true);
   } finally { $('faceid').disabled = false; }
+};
+async function loadAccess() {
+  const list = $('accList');
+  list.textContent = 'Cargando…'; $('invOut').replaceChildren();
+  try {
+    const d = await api('/admin/devices');
+    $('invUser').replaceChildren(...d.users.map(u => new Option(u, u)));
+    list.replaceChildren();
+    if (!d.recovery) { const w = document.createElement('p'); w.className = 'accWarn'; w.textContent = 'Aviso: falta el secreto RECOVERY_CODE en Cloudflare. Sin él no podrás recuperar el acceso si pierdes tus aparatos.'; list.appendChild(w); }
+    if (!d.devices.length) list.append('No hay aparatos registrados.');
+    const fmt = t => t ? new Date(t).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+    const mine = (session()?.token || '').split('.')[2];
+    for (const x of d.devices) {
+      const row = document.createElement('div'); row.className = 'acc';
+      const info = document.createElement('div');
+      const t = document.createElement('b'); t.textContent = x.user + ' · ' + x.name + (x.id === mine ? ' (este aparato)' : '');
+      const m = document.createElement('small'); m.textContent = 'Registrado: ' + fmt(x.created) + ' · Último uso: ' + fmt(x.lastUsed);
+      info.append(t, document.createElement('br'), m);
+      const b = document.createElement('button'); b.textContent = 'Quitar';
+      b.onclick = async () => {
+        if (!confirm('¿Quitar «' + x.name + '» de ' + x.user + '? Ese aparato ya no podrá entrar.' + (x.id === mine ? ' Es el que estás usando: se cerrará tu sesión.' : ''))) return;
+        b.disabled = true;
+        try { await api('/admin/devices', { method: 'POST', body: JSON.stringify({ remove: x.id }) }); status('Aparato quitado'); if (x.id === mine) return showLogin(); loadAccess(); }
+        catch (e) { if (e.message !== 'login') status('No se pudo quitar: ' + e.message, true); b.disabled = false; }
+      };
+      row.append(info, b); list.appendChild(row);
+    }
+  } catch (e) { if (e.message !== 'login') list.textContent = 'No se pudo cargar: ' + e.message; }
+}
+$('invMake').onclick = async () => {
+  const u = $('invUser').value; if (!u) return;
+  $('invMake').disabled = true;
+  try {
+    const d = await api('/admin/invite', { method: 'POST', body: JSON.stringify({ user: u }) });
+    const url = location.origin + location.pathname + '#invite=' + encodeURIComponent(d.code);
+    const p = document.createElement('p'); p.textContent = 'Invitación para ' + d.user + '. Vale una sola vez y caduca a los 15 minutos. Ábrela en el aparato nuevo:';
+    const c = document.createElement('code'); c.textContent = url;
+    const s = document.createElement('button'); s.textContent = navigator.share ? 'Compartir enlace' : 'Copiar enlace';
+    s.onclick = async () => { try { if (navigator.share) await navigator.share({ title: "Valle's House", text: 'Abre este enlace para registrar tu aparato', url }); else { await navigator.clipboard.writeText(url); status('Enlace copiado'); } } catch {} };
+    $('invOut').replaceChildren(p, c, s);
+  } catch (e) { if (e.message !== 'login') status('No se pudo crear la invitación: ' + e.message, true); }
+  finally { $('invMake').disabled = false; }
 };
 $('open').onclick = async () => {
   if (!confirm('¿Abrir el portal?')) return;
@@ -2295,6 +2390,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   showView(c.dataset.v);
   if (c.dataset.v === 'heating') { refresh(); loadSched(); }
   if (c.dataset.v === 'audit') loadAudit();
+  if (c.dataset.v === 'access') loadAccess();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'switchbot' || c.dataset.v === 'awning') loadBots();
   if (c.dataset.v === 'shelly' || c.dataset.v === 'lights') loadShelly();
@@ -2309,7 +2405,7 @@ $('logout').onclick = async () => {
   if (pushBusy) return status('Espera a que termine la operación de notificaciones.', true);
   $('logout').disabled = true;
   try { await removePush(); } catch {}
-  localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('fzCard').textContent = '—'; $('sbList').replaceChildren(); $('awList').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
+  stepTok = null; localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('fzCard').textContent = '—'; $('sbList').replaceChildren(); $('awList').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
   mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren(); $('plDevices').replaceChildren(); $('dwDevices').replaceChildren(); $('dwCard').textContent = 'Estado y controles';
 };
 $('refresh').onclick = () => { if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
@@ -2355,7 +2451,20 @@ setInterval(() => { if (view === 'portal' && !document.hidden && session()) { lo
 setInterval(() => { if (mieleView(view) && !document.hidden && session() && !$('v_' + view).querySelector('details[open]') && !$('v_' + view).contains(document.activeElement)) loadMiele(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 checkAppVersion();
-faceIdAvailable().then(ok => { $('faceid').hidden = !ok; });
+// Someone holding an unlocked phone must not be able to use an open session, so the app locks when opened or after a minute away.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (session() && hiddenAt && Date.now() - hiddenAt > 60000) stepUp(true);
+});
+if (session() && !location.hash.startsWith('#invite=')) stepUp(true);
+if (location.hash.startsWith('#invite=')) {
+  inviteCode = decodeURIComponent(location.hash.slice(8));
+  history.replaceState(null, '', location.pathname + location.search);
+  showLogin();
+  $('inviteBox').hidden = false;
+  $('inviteText').textContent = 'Tienes una invitación para registrar este aparato. Pulsa el botón y confirma con Face ID o con la huella. Caduca a los 15 minutos.';
+}
 if (creds() && session()) {
   const target = new URLSearchParams(location.search).get('v');
   if (target === 'heating') { showView(target); refresh(); loadSched(); }

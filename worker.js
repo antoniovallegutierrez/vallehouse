@@ -1,7 +1,7 @@
 // Valle's House · revisión: calefaccion-vigilancia-1.
 // Secretos: USERS, UPONOR_ID, UPONOR_PW, NUKI_TOKEN, SWITCHBOT_TOKEN, SWITCHBOT_SECRET, SHELLY_HOST, SHELLY_KEY, MIELE_CLIENT_ID, MIELE_CLIENT_SECRET. Binding KV obligatorio: AUDIT.
 const ORIGIN = 'https://antoniovallegutierrez.github.io';
-const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
+const cors = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'authorization,content-type,x-step', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 // The same public module serves as the browser service worker; server handlers are never called there.
@@ -1074,13 +1074,68 @@ async function notifySchedules(env, title, body, view, opts = {}) {
   } catch (e) { await logAct(env, 'robot', 'error notificaciones: ' + e.message); }
 }
 
+const SESSION_MS = 30 * 864e5, STEP_MS = 30 * 60e3;
+const waChallenge = () => pushEncode(crypto.getRandomValues(new Uint8Array(32)));
+// The password from USERS is part of every signature, so changing it in Cloudflare ends that user's sessions everywhere.
+async function tokenSig(env, user, body) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', enc.encode(env.NUKI_TOKEN + env.UPONOR_PW), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return pushEncode(new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(body + ':' + users(env)[user]))));
+}
+// Session token: user.expiry.credentialId.signature. Removing that device's key ends the session at once.
+async function newSession(env, user, credId) {
+  const body = user + '.' + (Date.now() + SESSION_MS) + '.' + credId;
+  return body + '.' + await tokenSig(env, user, 'session:' + body);
+}
+async function sessionReply(env, user, credId) {
+  return { token: await newSession(env, user, credId), user, uponor: { id: env.UPONOR_ID, pw: env.UPONOR_PW }, ...await newStep(env, user) };
+}
+async function newStep(env, user) {
+  const exp = Date.now() + STEP_MS, body = user + '.' + exp;
+  return { step: body + '.' + await tokenSig(env, user, 'step:' + body), exp };
+}
+async function stepOk(req, env, user) {
+  const p = (req.headers.get('x-step') || '').split('.');
+  if (p.length !== 3 || p[0] !== user || !users(env)[user] || !(+p[1] > Date.now())) return false;
+  return p[2] === await tokenSig(env, user, 'step:' + p[0] + '.' + p[1]);
+}
+async function waTakeChallenge(kv, clientDataB64, mode) {
+  let challenge;
+  try { challenge = JSON.parse(new TextDecoder().decode(pushDecode(String(clientDataB64 || '')))).challenge; } catch {}
+  const st = challenge && typeof challenge === 'string' && challenge.length < 200 ? JSON.parse(await kv.get(waKey('ch', challenge)) || 'null') : null;
+  if (!st || st.mode !== mode) throw new Error('reto caducado; inténtalo de nuevo');
+  await kv.delete(waKey('ch', challenge));
+  return { ...st, challenge };
+}
+async function waVerifyAssertion(env, kv, body, mode, expectUser) {
+  const id = String(body.id || '');
+  if (!id || id.length > 1500) throw new Error('credencial no válida');
+  const cred = JSON.parse(await kv.get(waKey('cred', id)) || 'null');
+  if (!cred || !users(env)[cred.user]) throw new Error('no activado');
+  if (expectUser && cred.user !== expectUser) throw new Error('esta llave es de otro usuario');
+  if (body.userHandle && new TextDecoder().decode(pushDecode(String(body.userHandle))) !== cred.user) throw new Error('usuario no coincide');
+  const st = await waTakeChallenge(kv, body.clientDataJSON, mode);
+  if (st.user && st.user !== cred.user) throw new Error('usuario no coincide');
+  waClientData(body.clientDataJSON, 'webauthn.get', st.challenge, waOrigin(env));
+  const auth = pushDecode(String(body.authenticatorData || ''));
+  await waAuthDataChecks(auth, waRp(env));
+  const signed = new Uint8Array(auth.length + 32);
+  signed.set(auth);
+  signed.set(new Uint8Array(await crypto.subtle.digest('SHA-256', pushDecode(String(body.clientDataJSON || '')))), auth.length);
+  const key = await crypto.subtle.importKey('jwk', cred.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, waDerToRaw(body.signature), signed)) throw new Error('verificación fallida');
+  await kv.put(waKey('cred', id), JSON.stringify({ ...cred, lastUsed: new Date().toISOString() }));
+  return { user: cred.user, id };
+}
+
 async function check(req, env) {
-  const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
-  const i = t.indexOf('.');
-  if (i < 1) return null;
-  const u = t.slice(0, i);
-  if (!users(env)[u]) return null;
-  return (await sign(env, u)) === t.slice(i + 1) ? u : null;
+  const p = (req.headers.get('authorization') || '').replace(/^Bearer /, '').split('.');
+  if (p.length !== 4) return null;
+  const [u, exp, credId, sig] = p;
+  if (!users(env)[u] || !(+exp > Date.now())) return null;
+  if (sig !== await tokenSig(env, u, 'session:' + p.slice(0, 3).join('.'))) return null;
+  const cred = JSON.parse(await mieleKV(env).get(waKey('cred', credId)) || 'null');
+  return cred && cred.user === u ? u : null;
 }
 
 export default {
@@ -1090,84 +1145,126 @@ export default {
     try {
       if (path === '/miele/authorize' || path === '/miele/callback') return await mieleOAuth(req, env);
       if (path === '/hue/authorize' || path === '/hue/callback') return await hueOAuth(req, env);
-      if (path === '/login') {
-        const { user, pass } = await req.json();
-        const u = String(user || '').trim().toLowerCase();
-        if (!u || users(env)[u] !== pass) return json({ error: 'login' }, 401);
-        await logAct(env, u, 'inició sesión');
-        return json({ token: u + '.' + (await sign(env, u)), user: u, uponor: { id: env.UPONOR_ID, pw: env.UPONOR_PW } });
-      }
+      if (path === '/login') return json({ error: 'La entrada con contraseña está desactivada. Usa Face ID o la huella.' }, 410);
       if (path === '/webauthn/login/start' || path === '/webauthn/login/finish') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
         const body = await req.json().catch(() => ({}));
         const kv = mieleKV(env);
         if (path === '/webauthn/login/start') {
-          const u = String(body.user || '').trim().toLowerCase().slice(0, 40);
-          const challenge = pushEncode(crypto.getRandomValues(new Uint8Array(32)));
-          await kv.put(waKey('ch', u || 'anon'), JSON.stringify({ challenge, mode: 'auth' }), { expirationTtl: 300 });
-          const ids = u ? JSON.parse(await kv.get(waKey('creds', u)) || '[]') : [];
-          const allowCredentials = [];
-          for (const id of ids.slice(0, 10)) if (await kv.get(waKey('cred', id))) allowCredentials.push({ type: 'public-key', id });
-          return json({ challenge, rpId: waRp(env), allowCredentials });
+          const challenge = waChallenge();
+          await kv.put(waKey('ch', challenge), JSON.stringify({ mode: 'auth' }), { expirationTtl: 300 });
+          return json({ challenge, rpId: waRp(env), allowCredentials: [] });
         }
         try {
-          const id = String(body.id || '');
-          if (!id || id.length > 1500) throw new Error('credencial no válida');
-          const cred = JSON.parse(await kv.get(waKey('cred', id)) || 'null');
-          if (!cred) return json({ error: 'no activado' }, 401);
-          if (body.userHandle && new TextDecoder().decode(pushDecode(String(body.userHandle))) !== cred.user) throw new Error('usuario no coincide');
-          const st = JSON.parse(await kv.get(waKey('ch', cred.user)) || 'null');
-          if (!st || st.mode !== 'auth') throw new Error('reto caducado; inténtalo de nuevo');
-          const clientBytes = pushDecode(String(body.clientDataJSON || ''));
-          waClientData(body.clientDataJSON, 'webauthn.get', st.challenge, waOrigin(env));
-          const auth = pushDecode(String(body.authenticatorData || ''));
-          await waAuthDataChecks(auth, waRp(env));
-          const signed = new Uint8Array(auth.length + 32);
-          signed.set(auth);
-          signed.set(new Uint8Array(await crypto.subtle.digest('SHA-256', clientBytes)), auth.length);
-          const key = await crypto.subtle.importKey('jwk', cred.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-          if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, waDerToRaw(body.signature), signed)) throw new Error('verificación fallida');
-          await kv.delete(waKey('ch', cred.user));
-          await logAct(env, cred.user, 'inició sesión con Face ID');
-          const u = cred.user;
-          return json({ token: u + '.' + (await sign(env, u)), user: u, uponor: { id: env.UPONOR_ID, pw: env.UPONOR_PW } });
-        } catch (e) { return json({ error: 'Face ID: ' + e.message }, 401); }
+          const { user: u, id } = await waVerifyAssertion(env, kv, body, 'auth');
+          await logAct(env, u, 'inició sesión con Face ID');
+          return json(await sessionReply(env, u, id));
+        } catch (e) { return json({ error: e.message === 'no activado' ? 'no activado' : 'Face ID: ' + e.message }, 401); }
       }
-      const user = await check(req, env);
-      if (!user) return json({ error: 'login' }, 401);
       if (path === '/webauthn/register/start' || path === '/webauthn/register/finish') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const body = await req.json().catch(() => ({}));
         const kv = mieleKV(env);
         if (path === '/webauthn/register/start') {
-          const challenge = pushEncode(crypto.getRandomValues(new Uint8Array(32)));
-          await kv.put(waKey('ch', user), JSON.stringify({ challenge, mode: 'reg' }), { expirationTtl: 300 });
-          const ids = JSON.parse(await kv.get(waKey('creds', user)) || '[]');
+          let u, ticket;
+          if (body.invite) {
+            ticket = 'invite:' + String(body.invite).slice(0, 100);
+            const inv = JSON.parse(await kv.get(ticket) || 'null');
+            if (!inv || !users(env)[inv.user]) return json({ error: 'La invitación no es válida o ha caducado. Pide otra a Antonio.' }, 403);
+            u = inv.user;
+          } else if (body.recovery) {
+            const fails = +(await kv.get('recovery_fails') || 0);
+            if (fails >= 5) return json({ error: 'Demasiados intentos fallidos. Espera una hora.' }, 429);
+            if (!env.RECOVERY_CODE || !users(env).antonio || String(body.recovery) !== env.RECOVERY_CODE) {
+              await kv.put('recovery_fails', String(fails + 1), { expirationTtl: 3600 });
+              await logAct(env, 'antonio', 'intento fallido con el código de recuperación');
+              return json({ error: 'Código de recuperación incorrecto.' }, 403);
+            }
+            await kv.delete('recovery_fails');
+            u = 'antonio'; ticket = 'recovery';
+          } else return json({ error: 'Necesitas una invitación de Antonio para registrar este aparato.' }, 403);
+          const ids = JSON.parse(await kv.get(waKey('creds', u)) || '[]');
+          if (ids.length >= 10) return json({ error: 'Ya hay 10 aparatos registrados. Quita alguno en Admin › Accesos.' }, 409);
+          const challenge = waChallenge();
+          await kv.put(waKey('ch', challenge), JSON.stringify({ mode: 'reg', user: u, ticket }), { expirationTtl: 300 });
           return json({
             challenge,
             rp: { id: waRp(env), name: "Valle's House" },
-            user: { id: pushEncode(new TextEncoder().encode(user)), name: user, displayName: user },
+            user: { id: pushEncode(new TextEncoder().encode(u)), name: u, displayName: u },
             pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
-            authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+            authenticatorSelection: { userVerification: 'required', residentKey: 'required', requireResidentKey: true },
             attestation: 'none', timeout: 60000,
-            excludeCredentials: ids.slice(0, 10).map(id => ({ type: 'public-key', id }))
+            excludeCredentials: ids.map(id => ({ type: 'public-key', id }))
           });
         }
         try {
-          const body = await req.json().catch(() => ({}));
-          const st = JSON.parse(await kv.get(waKey('ch', user)) || 'null');
-          if (!st || st.mode !== 'reg') throw new Error('reto caducado; empieza de nuevo');
+          const st = await waTakeChallenge(kv, body.clientDataJSON, 'reg');
+          const u = st.user;
+          if (!users(env)[u]) throw new Error('usuario no válido');
           waClientData(body.clientDataJSON, 'webauthn.create', st.challenge, waOrigin(env));
           const { credId, jwk } = await waRegisterKey(body.attestationObject, waRp(env));
           if (String(body.id || '') !== credId) throw new Error('la credencial no coincide');
-          const prev = JSON.parse(await kv.get(waKey('cred', credId)) || 'null');
-          if (prev && prev.user !== user) throw new Error('esta llave ya pertenece a otro usuario');
-          await kv.put(waKey('cred', credId), JSON.stringify({ user, jwk, created: new Date().toISOString() }));
-          const ids = JSON.parse(await kv.get(waKey('creds', user)) || '[]');
-          if (!ids.includes(credId)) await kv.put(waKey('creds', user), JSON.stringify([...ids, credId].slice(-10)));
-          await kv.delete(waKey('ch', user));
-          await logAct(env, user, 'activó la entrada con Face ID');
-          return json({ ok: true });
+          if (await kv.get(waKey('cred', credId))) throw new Error('esta llave ya está registrada');
+          if (st.ticket.startsWith('invite:')) {
+            if (!await kv.get(st.ticket)) throw new Error('la invitación ha caducado o ya se usó');
+            await kv.delete(st.ticket);
+          }
+          const name = String(body.device || 'Aparato').replace(/[^\p{L}\p{N} ·.,:/()-]/gu, '').slice(0, 40) || 'Aparato';
+          await kv.put(waKey('cred', credId), JSON.stringify({ user: u, jwk, name, created: new Date().toISOString() }));
+          const ids = JSON.parse(await kv.get(waKey('creds', u)) || '[]');
+          await kv.put(waKey('creds', u), JSON.stringify([...ids.filter(x => x !== credId), credId]));
+          await logAct(env, u, (st.ticket === 'recovery' ? 'registró «' + name + '» con el código de recuperación' : 'registró «' + name + '» con una invitación'));
+          return json(await sessionReply(env, u, credId));
         } catch (e) { return json({ error: 'Face ID: ' + e.message }, 400); }
+      }
+      const user = await check(req, env);
+      if (!user) return json({ error: 'login' }, 401);
+      if (path === '/webauthn/step/start' || path === '/webauthn/step/finish') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const kv = mieleKV(env);
+        if (path === '/webauthn/step/start') {
+          const challenge = waChallenge();
+          await kv.put(waKey('ch', challenge), JSON.stringify({ mode: 'step', user }), { expirationTtl: 300 });
+          const ids = JSON.parse(await kv.get(waKey('creds', user)) || '[]');
+          return json({ challenge, rpId: waRp(env), allowCredentials: ids.map(id => ({ type: 'public-key', id })) });
+        }
+        try {
+          await waVerifyAssertion(env, kv, await req.json().catch(() => ({})), 'step', user);
+          return json(await newStep(env, user));
+        } catch (e) { return json({ error: 'Face ID: ' + e.message }, 403); }
+      }
+      if (path.startsWith('/admin/') && user !== 'antonio') return json({ error: 'solo el administrador' }, 403);
+      const sensitive = path === '/open' || path === '/audit' || path.startsWith('/admin/') || (path === '/cmode' && req.method === 'POST');
+      if (sensitive && !await stepOk(req, env, user)) return json({ error: 'reauth' }, 403);
+      if (path === '/admin/devices') {
+        const kv = mieleKV(env);
+        if (req.method === 'POST') {
+          const remove = String((await req.json().catch(() => ({}))).remove || '');
+          const cred = JSON.parse(await kv.get(waKey('cred', remove)) || 'null');
+          if (!remove || !cred) return json({ error: 'Ese aparato ya no está registrado.' }, 404);
+          await kv.delete(waKey('cred', remove));
+          const ids = JSON.parse(await kv.get(waKey('creds', cred.user)) || '[]');
+          await kv.put(waKey('creds', cred.user), JSON.stringify(ids.filter(x => x !== remove)));
+          await logAct(env, user, 'quitó el aparato «' + (cred.name || 'sin nombre') + '» de ' + cred.user);
+          return json({ ok: true });
+        }
+        const devices = [];
+        for (const u of Object.keys(users(env))) {
+          for (const id of JSON.parse(await kv.get(waKey('creds', u)) || '[]')) {
+            const c = JSON.parse(await kv.get(waKey('cred', id)) || 'null');
+            if (c) devices.push({ id, user: u, name: c.name || 'Registrado antes del cambio', created: c.created || null, lastUsed: c.lastUsed || null });
+          }
+        }
+        return json({ users: Object.keys(users(env)), devices, recovery: !!env.RECOVERY_CODE });
+      }
+      if (path === '/admin/invite') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const who = String((await req.json().catch(() => ({}))).user || '').trim().toLowerCase();
+        if (!users(env)[who]) return json({ error: 'Ese usuario no está en USERS.' }, 400);
+        const code = waChallenge();
+        await mieleKV(env).put('invite:' + code, JSON.stringify({ user: who, created: Date.now() }), { expirationTtl: 900 });
+        await logAct(env, user, 'creó una invitación para ' + who);
+        return json({ code, user: who, expiresAt: new Date(Date.now() + 900e3).toISOString() });
       }
       if (path === '/miele/connect') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
