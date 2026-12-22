@@ -12,7 +12,7 @@ La tarjeta **Tedee** muestra el último estado comunicado por el servicio y la b
 - **Cerrar con llave:** echa la llave (`lock`).
 - **Desbloquear sin abrir:** quita el cierre sin recoger el resbalón (`unlock`, modo 3).
 - **Solo resbalón:** recoge únicamente el resbalón, si ya está desbloqueada (`pull`).
-- **Últimas actividades:** consulta bajo demanda las últimas 20 actividades, con fecha, sin mostrar nombres ni datos personales de otras personas.
+- **Últimas actividades:** consulta bajo demanda las últimas 20 actividades, con fecha y el usuario que indique Tedee. Si el servicio no facilita el usuario, muestra «Sin usuario identificado». No se atribuyen acciones manuales o automáticas a una persona por suposición.
 - **Información:** estado del cierre, conexión, batería y carga, último cambio y cierre automático (solo consulta). Si hay sensor de puerta, muestra su estado; no lo deduce de la posición de la cerradura.
 
 Todas las órdenes piden confirmación y mantienen la protección de Face ID que ya usa el telefonillo. Si Tedee indica que la cerradura está ocupada, sin conexión o sin permiso de control remoto, no se envía la orden. Si el sensor indica que la puerta está abierta, se bloquea «Cerrar con llave». El control del resbalón requiere tenerlo configurado en Tedee.

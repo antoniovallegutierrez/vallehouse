@@ -351,7 +351,8 @@ async function tedeeHistory(env, id) {
   if (!Array.isArray(list)) throw new Error('Historial de Tedee no válido');
   return list.filter(e => e.deviceId === id).slice(0, 20).map(e => ({
     event: Number.isInteger(e.event) ? e.event : null,
-    date: Number.isFinite(Date.parse(e.date)) ? new Date(e.date).toISOString() : null
+    date: Number.isFinite(Date.parse(e.date)) ? new Date(e.date).toISOString() : null,
+    user: typeof e.username === 'string' ? e.username.trim().slice(0, 120) || null : null
   }));
 }
 async function switchbotRequest(env, path, body) {
