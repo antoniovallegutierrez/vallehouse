@@ -344,6 +344,15 @@ async function tedeeCommand(env, body) {
   await tedeeRequest(env, '/lock/' + lock.id + '/operation/' + operation, 'POST');
   return { lock };
 }
+// Tedee's docs disagree on the field casing (example: username, schema table: userName).
+function tedeeActor(e) {
+  const clean = v => typeof v === 'string' ? v.trim().slice(0, 120) || null : null;
+  const name = clean(e.username) || clean(e.userName) || clean(e.user?.name) || clean(e.user?.displayName);
+  if (name) return name;
+  if (clean(e.pinAlias)) return 'PIN «' + clean(e.pinAlias) + '»';
+  if (clean(e.accessLinkName)) return 'Enlace «' + clean(e.accessLinkName) + '»';
+  return null;
+}
 async function tedeeHistory(env, id) {
   const lock = tedeeLock(await tedeeRequest(env, '/lock/' + id));
   if (lock.id !== id) throw new Error('Cerradura de Tedee no válida');
@@ -352,7 +361,7 @@ async function tedeeHistory(env, id) {
   return list.filter(e => e.deviceId === id).slice(0, 20).map(e => ({
     event: Number.isInteger(e.event) ? e.event : null,
     date: Number.isFinite(Date.parse(e.date)) ? new Date(e.date).toISOString() : null,
-    user: typeof e.username === 'string' ? e.username.trim().slice(0, 120) || null : null
+    user: tedeeActor(e)
   }));
 }
 async function switchbotRequest(env, path, body) {
