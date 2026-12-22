@@ -1151,7 +1151,7 @@ async function veluxToken(env, force) {
   };
   // Every password login makes Velux email a security alert, so the refresh token is tried first.
   let d = t?.refresh ? await grant({ grant_type: 'refresh_token', refresh_token: t.refresh }) : null;
-  if (!d?.access_token) d = await grant({ grant_type: 'password', username: env.VELUX_USER, password: env.VELUX_PASS, user_prefix: 'velux' });
+  if (!d?.access_token) d = await grant({ grant_type: 'password', username: env.VELUX_USER, password: env.VELUX_PASS, user_prefix: 'velux', app_version: VELUX_APP.app_version });
   if (!d?.access_token) throw new Error('Velux no acepta el usuario o la contraseña');
   await kv.put('velux_token', JSON.stringify({ access: d.access_token, refresh: d.refresh_token, exp: Date.now() + (d.expires_in || 10800) * 1000 }));
   return d.access_token;
@@ -1168,28 +1168,53 @@ async function veluxCall(env, path, body, form) {
     return d;
   }
 }
+const VELUX_APP = { app_type: 'app_velux', app_version: '791304000' };
+const vxId = v => { const s = String(v || ''); return /^[\w:.-]{1,64}$/.test(s) ? s : ''; };
 async function veluxState(env) {
   const homes = (await veluxCall(env, '/api/homesdata', {}, true)).body?.homes || [];
   const out = [];
+  const num = v => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
+  // Some accounts report temperature in tenths of a degree.
+  const temp = v => num(v) == null ? null : num(v) > 60 ? num(v) / 10 : num(v);
   for (const h of homes) {
     const st = (await veluxCall(env, '/syncapi/v1/homestatus', { home_id: h.id })).body?.home || {};
-    const roomName = Object.fromEntries((h.rooms || []).map(r => [r.id, r.name]));
     const meta = Object.fromEntries((h.modules || []).map(m => [m.id, m]));
-    const num = v => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
-    // Some accounts report temperature in tenths of a degree.
-    const temp = v => num(v) == null ? null : num(v) > 60 ? num(v) / 10 : num(v);
+    const mods = (st.modules || []).map(m => ({ ...(meta[m.id] || {}), ...m, name: meta[m.id]?.name || m.name, room_id: meta[m.id]?.room_id || m.room_id, bridge: m.bridge || meta[m.id]?.bridge }));
+    const status = Object.fromEntries((st.rooms || []).map(r => [r.id, r]));
+    const battery = m => m.battery_percent != null ? num(m.battery_percent) + ' %' : ({ full: 'llena', high: 'alta', medium: 'media', low: 'baja', very_low: 'muy baja' })[m.battery_state] || null;
     out.push({
-      id: h.id, name: h.name || 'Casa',
-      rooms: (st.rooms || []).filter(r => ['temperature', 'humidity', 'co2', 'lux'].some(k => num(r[k]) != null)).map(r => ({
-        id: r.id, name: roomName[r.id] || 'Habitación', temperature: temp(r.temperature), humidity: num(r.humidity), co2: num(r.co2), lux: num(r.lux)
+      id: h.id, name: h.name || 'Casa', timezone: h.timezone || 'Europe/Madrid',
+      gateways: mods.filter(m => m.type === 'NXG').map(m => ({ id: m.id, name: m.name || 'Pasarela', online: m.reachable !== false, raining: m.is_raining ?? m.rain ?? null, locked: m.locked ?? null, wifi: num(m.wifi_strength) })),
+      rooms: (h.rooms || []).map(r => {
+        const s = status[r.id] || {}, sensor = mods.find(m => m.type === 'NXS' && m.room_id === r.id);
+        return { id: r.id, name: r.name || 'Habitación', temperature: temp(s.temperature), humidity: num(s.humidity), co2: num(s.co2), lux: num(s.lux), airQuality: num(s.air_quality),
+          sensor: sensor ? { id: sensor.id, bridge: sensor.bridge, battery: battery(sensor), online: sensor.reachable !== false } : null };
+      }),
+      covers: mods.filter(m => m.type === 'NXO').map(m => ({
+        id: m.id, bridge: m.bridge, name: m.name || 'Persiana', roomId: m.room_id || null, kind: m.velux_type || 'shutter',
+        position: num(m.current_position), target: num(m.target_position), online: m.reachable !== false,
+        silent: typeof m.silent === 'boolean' ? m.silent : null
       })),
-      covers: (st.modules || []).filter(m => m.type === 'NXO').map(m => {
-        const x = meta[m.id] || {}, room = roomName[x.room_id || m.room_id] || '', kind = m.velux_type || x.velux_type || 'shutter';
-        return { id: m.id, bridge: m.bridge || x.bridge, name: x.name || m.name || (room + ' ' + kind).trim(), room, kind, position: num(m.current_position), target: num(m.target_position), online: m.reachable !== false };
-      })
+      switches: mods.filter(m => m.type === 'NXD').map(m => ({ id: m.id, name: m.name || 'Interruptor de salida', battery: battery(m) }))
     });
   }
   return out;
+}
+// Shutter positions follow pyatmo (/api/setstate); other commands follow the VELUX app's sync API. Velux reports rejections inside a 200 "ok" body.
+async function veluxSet(env, home, tz, modules, legacyFirst) {
+  const sync = ['/syncapi/v1/setstate', { ...VELUX_APP, home: { id: home, timezone: tz, modules } }];
+  const tries = legacyFirst ? [['/api/setstate', { home: { id: home, modules } }], sync] : [sync];
+  let last;
+  for (const [p, body] of tries) {
+    try {
+      const d = await veluxCall(env, p, body);
+      const errs = d?.body?.errors;
+      if (Array.isArray(errs) && errs.length) throw new Error('Velux rechazó la orden (' + errs.map(e => e.code + (e.id ? ' ' + e.id : '')).join(', ') + ')');
+      if (d?.status && d.status !== 'ok') throw new Error('Velux respondió ' + d.status);
+      return;
+    } catch (e) { last = e; }
+  }
+  throw last;
 }
 export default {
   async fetch(req, env) {
@@ -1633,18 +1658,49 @@ export default {
         try { return json({ configured: true, homes: await veluxState(env) }); }
         catch (e) { return json({ error: e.message }, 502); }
       }
-      if (path === '/velux/move') {
+      if (path === '/velux/history') {
+        if (!env.VELUX_USER || !env.VELUX_PASS) return json({ error: 'Velux no está conectado' }, 400);
+        const q = new URL(req.url).searchParams, bridge = vxId(q.get('bridge')), mod = vxId(q.get('module'));
+        if (!bridge || !mod) return json({ error: 'sensor no válido' }, 400);
+        const ask = types => veluxCall(env, '/api/getmeasure', { device_id: bridge, module_id: mod, scale: '30min', type: types.join(','), date_begin: String(Math.floor(Date.now() / 1000) - 86400), optimize: 'false', real_time: 'true' }, true);
+        let types = ['temperature', 'co2', 'humidity'], d;
+        try { d = await ask(types); } catch { types = ['co2', 'humidity']; try { d = await ask(types); } catch (e) { return json({ error: e.message }, 502); } }
+        const points = Object.entries(d.body || {}).map(([t, v]) => {
+          const p = { t: +t * 1000 };
+          types.forEach((k, i) => { p[k] = Array.isArray(v) && Number.isFinite(+v[i]) && v[i] !== null ? +v[i] : null; });
+          if (p.temperature > 60) p.temperature /= 10;
+          return p;
+        }).filter(p => Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
+        return json({ points });
+      }
+      if (path === '/velux/cmd') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
         if (!env.VELUX_USER || !env.VELUX_PASS) return json({ error: 'Velux no está conectado' }, 400);
         const b = await req.json().catch(() => ({}));
-        const home = String(b.home || ''), bridge = String(b.bridge || ''), id = String(b.id || '');
-        if (!home || !bridge || (!b.stop && (!id || !Number.isFinite(+b.position)))) return json({ error: 'orden no válida' }, 400);
-        const mod = b.stop ? { id: bridge, stop_movements: 'all' } : { bridge, id, target_position: Math.max(0, Math.min(100, Math.round(+b.position))) };
-        try { await veluxCall(env, '/syncapi/v1/setstate', { home: { id: home, modules: [mod] } }); }
+        const home = vxId(b.home), tz = /^[\w/+-]{1,40}$/.test(String(b.tz || '')) ? String(b.tz) : 'Europe/Madrid';
+        const label = String(b.name || '').slice(0, 40);
+        const covers = (Array.isArray(b.covers) ? b.covers : [b]).slice(0, 30).map(c => ({ id: vxId(c.id), bridge: vxId(c.bridge) }));
+        let modules, legacy = false, act;
+        if (!home) return json({ error: 'orden no válida' }, 400);
+        if (b.action === 'position' && Number.isFinite(+b.position) && covers.every(c => c.id && c.bridge)) {
+          const p = Math.max(0, Math.min(100, Math.round(+b.position)));
+          modules = covers.map(c => ({ id: c.id, bridge: c.bridge, target_position: p })); legacy = true;
+          act = (covers.length > 1 ? 'movió todas las persianas Velux' : 'movió «' + label + '»') + ' al ' + p + ' %';
+        } else if (b.action === 'stop' && covers.every(c => c.id && c.bridge)) {
+          modules = covers.map(c => ({ id: c.id, bridge: c.bridge, target_position: -1 })); legacy = true; act = 'paró «' + label + '»';
+        } else if (b.action === 'stopall' && vxId(b.bridge)) {
+          modules = [{ id: vxId(b.bridge), stop_movements: 'all' }]; act = 'paró todas las persianas Velux';
+        } else if (b.action === 'silent' && covers[0].id && covers[0].bridge && typeof b.on === 'boolean') {
+          modules = [{ id: covers[0].id, bridge: covers[0].bridge, silent: b.on }]; act = (b.on ? 'activó' : 'desactivó') + ' el modo silencioso de «' + label + '»';
+        } else if (b.action === 'identify' && covers[0].id) {
+          modules = [{ id: covers[0].id, identify: true }]; act = 'pidió a «' + label + '» que se identifique';
+        } else return json({ error: 'orden no válida' }, 400);
+        try { await veluxSet(env, home, tz, modules, legacy); }
         catch (e) { await logAct(env, user, 'error Velux: ' + e.message); return json({ error: e.message }, 502); }
-        await logAct(env, user, b.stop ? 'paró las persianas Velux' : 'movió «' + String(b.name || id).slice(0, 40) + '» al ' + mod.target_position + ' %');
+        await logAct(env, user, act);
         return json({ ok: true });
-      }      if (path === '/switchbot/meters') {
+      }
+      if (path === '/switchbot/meters') {
         if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
         const id = new URL(req.url).searchParams.get('id');
         if (id !== null && !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return json({ error: 'Termómetro no válido' }, 400);
