@@ -220,7 +220,8 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .card .placaState{margin-top:6px;padding:8px 10px;border-radius:12px;background:#334155;color:#94a3b8;font-size:20px;font-weight:800;letter-spacing:-.5px;text-align:center}
 .card .placaState.on{background:#b91c1c;color:#fff}
 #login p{margin:0 0 12px;color:#cbd5e1}#login details{margin-top:16px;color:#cbd5e1}#login summary{cursor:pointer;padding:6px 0}#inviteBox{margin-top:14px}
-#stepBox{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:50}#stepBox>div{background:#1f2937;border-radius:16px;padding:18px;width:min(320px,90%)}#stepBox button{width:100%;padding:14px;margin-top:8px;border-radius:12px;font-weight:600;background:#2563eb;color:#fff;border:0}#stepBox.lock{background:#0b1220}#stepBox.lock>div{background:none;text-align:center}#stepBox.lock img{width:72px;height:72px;border-radius:16px}#stepBox.lock .msg{color:#94a3b8}#stepBox .no{background:none;border:1px solid #334155;color:#e2e8f0}
+#stepBox{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:50}#stepBox>div{background:#1f2937;border-radius:16px;padding:18px;width:min(320px,90%)}#stepBox button{width:100%;padding:14px;margin-top:8px;border-radius:12px;font-weight:600;background:#2563eb;color:#fff;border:0}.vxc{background:rgba(31,41,55,.7);border-radius:16px;padding:12px;margin:10px 0;display:flex;flex-direction:column;gap:8px}.vxc small{color:#94a3b8}.vxc .bar{margin:0}.vxc input[type=range]{width:100%}.vxg{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;text-align:center}.vxg>div{display:flex;flex-direction:column}.vxv{font-size:20px;font-weight:700}
+#stepBox.lock{background:#0b1220}#stepBox.lock>div{background:none;text-align:center}#stepBox.lock img{width:72px;height:72px;border-radius:16px}#stepBox.lock .msg{color:#94a3b8}#stepBox .no{background:none;border:1px solid #334155;color:#e2e8f0}
 #v_access select,#v_access button{padding:10px;border-radius:10px;margin:4px 4px 4px 0;font-size:15px}#invOut{word-break:break-all;margin:8px 0}#invOut code{display:block;margin:6px 0;font-size:12px;color:#93c5fd}.acc{background:#1f2937;border-radius:12px;padding:10px;margin:8px 0;display:flex;justify-content:space-between;align-items:center;gap:8px}.acc small{color:#94a3b8}.accWarn{color:#fbbf24}
 #shState,#snState{margin-bottom:16px}
 .sndev{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:12px 14px;margin-bottom:12px}
@@ -270,6 +271,7 @@ input,select{max-width:100%}
     <button class="card" data-v="lavavajillas"><div class="ic"><img src="icons/lavavajillas.png" alt=""></div><div class="t">Lavavajillas</div><div class="d" id="dwCard">Estado y controles</div></button>
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><img src="icons/sensores.png" alt=""></div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
     <button class="card" data-v="awning"><div class="ic"><img src="icons/toldo.png" alt=""></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
+    <button class="card" data-v="velux"><div class="ic"><img src="icons/velux.png" alt=""></div><div class="t">Velux</div><div class="d">Persianas y sensores</div></button>
     <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic"><img src="icons/notificaciones.png" alt=""></div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
     <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic"><img src="icons/admin.png" alt=""></div><div class="t">Admin</div><div class="d">Administración</div></button>
   </div>
@@ -365,6 +367,11 @@ input,select{max-width:100%}
   <div class="alog" id="awState" role="status" aria-live="polite">Buscando pulsadores…</div>
   <button class="small" id="awRefresh">Actualizar dispositivos</button>
   <div class="alog note">Toldo Somfy de la terraza. Se acciona con el pulsador SwitchBot que tenga «toldo» en el nombre; cada toque envía una sola pulsación.</div>
+  </section>
+  <section id="v_velux" hidden>
+  <h2>Velux</h2>
+  <div id="vxBox"><div class="alog">Cargando…</div></div>
+  <div class="alog note">Conectado a VELUX ACTIVE. Velux no ofrece un acceso oficial para otras apps, así que podría dejar de funcionar si cambia su sistema.</div>
   </section>
   <section id="v_freezer" hidden>
   <h2>Temperatura congelador</h2>
@@ -688,11 +695,12 @@ function showView(v) {
   $('v_lights').hidden = v !== 'lights';
   $('v_notifications').hidden = v !== 'notifications';
   $('v_freezer').hidden = v !== 'freezer';
+  $('v_velux').hidden = v !== 'velux';
   $('v_miele').hidden = v !== 'miele';
   $('v_placa').hidden = v !== 'placa';
   $('v_lavavajillas').hidden = v !== 'lavavajillas';
   $('back').hidden = v === 'home';
-  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele', 'placa', 'lavavajillas'].includes(v);
+  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele', 'placa', 'lavavajillas', 'velux'].includes(v);
   $('refresh').disabled = mieleView(v) ? mieleLoading || mieleBusy : v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
 }
 
@@ -929,7 +937,63 @@ async function apiRequest(path, opts, s) {
   if (!r.ok || d.error) throw new Error(d.error || r.status);
   return d;
 }
-let bots = [], sbBusy = false, sbLoading = false, sbError = '';
+let vxBusy = false, vxLoading = false;
+async function loadVelux() {
+  if (vxLoading) return;
+  vxLoading = true; $('refresh').disabled = true;
+  const box = $('vxBox');
+  try {
+    const d = await api('/velux');
+    if (!d.configured) { box.innerHTML = '<div class="alog">Falta conectar VELUX ACTIVE: Antonio tiene que añadir los secretos VELUX_USER y VELUX_PASS en Cloudflare.</div>'; return; }
+    if (!vxBusy) renderVelux(d.homes || []);
+  } catch (e) {
+    if (e.message !== 'login') { const m = document.createElement('div'); m.className = 'alog'; m.textContent = 'No se pudo cargar Velux: ' + e.message; box.replaceChildren(m); }
+  } finally { vxLoading = false; if (view === 'velux') $('refresh').disabled = false; }
+}
+function renderVelux(homes) {
+  const box = $('vxBox'); box.replaceChildren();
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const lock = on => { for (const b of box.querySelectorAll('button,input')) b.disabled = on; };
+  for (const h of homes) {
+    if (homes.length > 1) box.appendChild(el('h3', '', h.name));
+    if (h.covers.length) box.appendChild(el('h3', '', 'Persianas y estores'));
+    for (const c of h.covers) {
+      const card = el('div', 'vxc');
+      const pos = c.position == null ? 'Posición desconocida' : c.position === 0 ? 'Cerrada' : c.position === 100 ? 'Abierta' : 'Abierta al ' + c.position + ' %';
+      card.append(el('b', '', c.name), el('small', '', [c.room, c.online ? pos : 'Sin conexión'].filter(Boolean).join(' · ')));
+      const send = async (body, label) => {
+        if (vxBusy) return;
+        vxBusy = true; lock(true); status(label + '…');
+        try {
+          await api('/velux/move', { method: 'POST', body: JSON.stringify({ home: h.id, bridge: c.bridge, id: c.id, name: c.name, ...body }) });
+          status(label + ': orden enviada');
+          setTimeout(() => { if (view === 'velux') loadVelux(); }, 5000);
+        } catch (e) { if (e.message !== 'login') status('Velux: ' + e.message, true); }
+        finally { vxBusy = false; lock(false); }
+      };
+      const row = el('div', 'bar');
+      for (const [t, p] of [['Subir', 100], ['Bajar', 0]]) { const b = el('button', '', t); b.onclick = () => send({ position: p }, t + ' ' + c.name); row.appendChild(b); }
+      const stop = el('button', '', 'Parar'); stop.onclick = () => send({ stop: true }, 'Parar las persianas'); row.appendChild(stop);
+      const range = el('input'); range.type = 'range'; range.min = 0; range.max = 100; range.step = 5; range.value = c.position ?? 0;
+      range.setAttribute('aria-label', 'Posición de ' + c.name);
+      range.onchange = () => send({ position: +range.value }, c.name + ' al ' + range.value + ' %');
+      card.append(row, range); box.appendChild(card);
+    }
+    if (h.rooms.length) box.appendChild(el('h3', '', 'Sensores de interior'));
+    for (const r of h.rooms) {
+      const card = el('div', 'vxc'); card.appendChild(el('b', '', r.name));
+      const g = el('div', 'vxg');
+      const add = (label, v) => { if (v != null) { const c = el('div'); c.append(el('span', 'vxv', v), el('small', '', label)); g.appendChild(c); } };
+      add('Temperatura', r.temperature != null ? r.temperature.toFixed(1) + ' °C' : null);
+      add('Humedad', r.humidity != null ? r.humidity + ' %' : null);
+      add(r.co2 > 1000 ? 'CO₂ · conviene ventilar' : 'CO₂', r.co2 != null ? r.co2 + ' ppm' : null);
+      add('Luz', r.lux != null ? r.lux + ' lx' : null);
+      card.appendChild(g); box.appendChild(card);
+    }
+    if (!h.covers.length && !h.rooms.length) box.appendChild(el('div', 'alog', 'No hay persianas ni sensores en esta casa.'));
+  }
+  if (!homes.length) box.appendChild(el('div', 'alog', 'Tu cuenta de VELUX ACTIVE no tiene ninguna casa.'));
+}let bots = [], sbBusy = false, sbLoading = false, sbError = '';
 const isAwning = b => /toldo/i.test(b.name);
 const isSalon = b => b.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('salon');
 function botState(awning, m) { $(awning ? 'awState' : 'sbState').textContent = m; }
@@ -2396,6 +2460,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   showView(c.dataset.v);
   if (c.dataset.v === 'heating') { refresh(); loadSched(); }
   if (c.dataset.v === 'audit') loadAudit();
+  if (c.dataset.v === 'velux') loadVelux();
   if (c.dataset.v === 'access') loadAccess();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'switchbot' || c.dataset.v === 'awning') loadBots();
@@ -2414,7 +2479,7 @@ $('logout').onclick = async () => {
   stepTok = null; localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('fzCard').textContent = '—'; $('sbList').replaceChildren(); $('awList').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
   mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren(); $('plDevices').replaceChildren(); $('dwDevices').replaceChildren(); $('dwCard').textContent = 'Estado y controles';
 };
-$('refresh').onclick = () => { if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
+$('refresh').onclick = () => { if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 function refreshVisible() {
@@ -2453,6 +2518,7 @@ setInterval(() => { if (view === 'lights' && !document.hidden && session() && !h
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 setInterval(() => { if (view === 'home' && !document.hidden && session()) placaStatus().catch(() => {}); }, 30000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
+setInterval(() => { if (view === 'velux' && !document.hidden && session() && !vxBusy) loadVelux(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
 setInterval(() => { if (mieleView(view) && !document.hidden && session() && !$('v_' + view).querySelector('details[open]') && !$('v_' + view).contains(document.activeElement)) loadMiele(); }, 60000);
 creds() && session() ? showMain() : showLogin();

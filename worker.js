@@ -1138,6 +1138,59 @@ async function check(req, env) {
   return cred && cred.user === u ? u : null;
 }
 
+const VELUX = 'https://app.velux-active.com';
+// Velux has no official third-party API; these are the public client credentials embedded in the VELUX ACTIVE app, as used by Home Assistant.
+const VELUX_CLIENT = { client_id: '5931426da127d981e76bdd3f', client_secret: '6ae2d89d15e767ae5c56b456b452d319' };
+async function veluxToken(env, force) {
+  const kv = mieleKV(env);
+  const t = JSON.parse(await kv.get('velux_token') || 'null');
+  if (!force && t && t.exp - 60000 > Date.now()) return t.access;
+  const grant = async body => {
+    const r = await fetch(VELUX + '/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ...body, ...VELUX_CLIENT }) });
+    return r.ok ? r.json().catch(() => null) : null;
+  };
+  // Every password login makes Velux email a security alert, so the refresh token is tried first.
+  let d = t?.refresh ? await grant({ grant_type: 'refresh_token', refresh_token: t.refresh }) : null;
+  if (!d?.access_token) d = await grant({ grant_type: 'password', username: env.VELUX_USER, password: env.VELUX_PASS, user_prefix: 'velux' });
+  if (!d?.access_token) throw new Error('Velux no acepta el usuario o la contraseña');
+  await kv.put('velux_token', JSON.stringify({ access: d.access_token, refresh: d.refresh_token, exp: Date.now() + (d.expires_in || 10800) * 1000 }));
+  return d.access_token;
+}
+async function veluxCall(env, path, body, form) {
+  for (let i = 0; i < 2; i++) {
+    const token = await veluxToken(env, i > 0);
+    const r = await fetch(VELUX + path, form
+      ? { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ access_token: token, ...body }) }
+      : { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8', authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
+    if ((r.status === 401 || r.status === 403) && i === 0) continue;
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.error) throw new Error('Velux: ' + (d.error?.message || d.error || r.status));
+    return d;
+  }
+}
+async function veluxState(env) {
+  const homes = (await veluxCall(env, '/api/homesdata', {}, true)).body?.homes || [];
+  const out = [];
+  for (const h of homes) {
+    const st = (await veluxCall(env, '/syncapi/v1/homestatus', { home_id: h.id })).body?.home || {};
+    const roomName = Object.fromEntries((h.rooms || []).map(r => [r.id, r.name]));
+    const meta = Object.fromEntries((h.modules || []).map(m => [m.id, m]));
+    const num = v => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
+    // Some accounts report temperature in tenths of a degree.
+    const temp = v => num(v) == null ? null : num(v) > 60 ? num(v) / 10 : num(v);
+    out.push({
+      id: h.id, name: h.name || 'Casa',
+      rooms: (st.rooms || []).filter(r => ['temperature', 'humidity', 'co2', 'lux'].some(k => num(r[k]) != null)).map(r => ({
+        id: r.id, name: roomName[r.id] || 'Habitación', temperature: temp(r.temperature), humidity: num(r.humidity), co2: num(r.co2), lux: num(r.lux)
+      })),
+      covers: (st.modules || []).filter(m => m.type === 'NXO').map(m => {
+        const x = meta[m.id] || {}, room = roomName[x.room_id || m.room_id] || '', kind = m.velux_type || x.velux_type || 'shutter';
+        return { id: m.id, bridge: m.bridge || x.bridge, name: x.name || m.name || (room + ' ' + kind).trim(), room, kind, position: num(m.current_position), target: num(m.target_position), online: m.reachable !== false };
+      })
+    });
+  }
+  return out;
+}
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -1575,7 +1628,23 @@ export default {
           return json({ error: e.message }, 502);
         }
       }
-      if (path === '/switchbot/meters') {
+      if (path === '/velux') {
+        if (!env.VELUX_USER || !env.VELUX_PASS) return json({ configured: false, homes: [] });
+        try { return json({ configured: true, homes: await veluxState(env) }); }
+        catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/velux/move') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        if (!env.VELUX_USER || !env.VELUX_PASS) return json({ error: 'Velux no está conectado' }, 400);
+        const b = await req.json().catch(() => ({}));
+        const home = String(b.home || ''), bridge = String(b.bridge || ''), id = String(b.id || '');
+        if (!home || !bridge || (!b.stop && (!id || !Number.isFinite(+b.position)))) return json({ error: 'orden no válida' }, 400);
+        const mod = b.stop ? { id: bridge, stop_movements: 'all' } : { bridge, id, target_position: Math.max(0, Math.min(100, Math.round(+b.position))) };
+        try { await veluxCall(env, '/syncapi/v1/setstate', { home: { id: home, modules: [mod] } }); }
+        catch (e) { await logAct(env, user, 'error Velux: ' + e.message); return json({ error: e.message }, 502); }
+        await logAct(env, user, b.stop ? 'paró las persianas Velux' : 'movió «' + String(b.name || id).slice(0, 40) + '» al ' + mod.target_position + ' %');
+        return json({ ok: true });
+      }      if (path === '/switchbot/meters') {
         if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
         const id = new URL(req.url).searchParams.get('id');
         if (id !== null && !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return json({ error: 'Termómetro no válido' }, 400);
