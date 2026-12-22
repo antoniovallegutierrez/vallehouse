@@ -282,13 +282,77 @@ async function watchRing(env) {
         // Rings older than two minutes (first run, or after an outage) are recorded without alerting.
         if (Date.now() - Date.parse(ts) < 120000) {
           await logAct(env, 'robot', 'llamada al telefonillo');
-          await notifySchedules(env, '🔔 Llaman al telefonillo', 'Toca para abrir el portal desde la app.', 'portal', { ttl: 60, urgency: 'high', tag: 'ring-' + ts, urgent: true });
+          const body = op.state && op.state.mode === 3 ? 'Tienes activado el modo continuo' : 'Toca para abrir el portal desde la app.';
+          await notifySchedules(env, '🔔 Llaman al telefonillo', body, 'portal', { ttl: 60, urgency: 'high', tag: 'ring-' + ts, urgent: true });
         }
       }
     } catch (e) { if (/ 429/.test(e.message)) break; }
     if (Date.now() + every > until) break;
     await sleep(every);
   }
+}
+async function tedeeRequest(env, path, method = 'GET') {
+  if (!env.TEDEE_KEY) throw new Error('Configura TEDEE_KEY en Cloudflare');
+  let r, d;
+  try {
+    r = await fetch('https://api.tedee.com/api/v37/my' + path, {
+      method,
+      headers: { Authorization: 'PersonalKey ' + env.TEDEE_KEY, accept: 'application/json' },
+      signal: AbortSignal.timeout(10000)
+    });
+    d = await r.json();
+  } catch { throw new Error('Sin respuesta de Tedee. Comprueba la cerradura antes de repetir una orden.'); }
+  if (r.status === 401 || r.status === 403) throw new Error('Revisa la clave de Tedee y sus permisos en Cloudflare');
+  if (r.status === 429) throw new Error('Tedee pide esperar antes de volver a consultar');
+  if (!r.ok || d?.success !== true) throw new Error('Tedee no ha confirmado la petición (HTTP ' + r.status + '). Comprueba la cerradura antes de repetir.');
+  return d.result;
+}
+function tedeeLock(d) {
+  if (!Number.isSafeInteger(d?.id) || d.id <= 0) throw new Error('Cerradura de Tedee no válida');
+  const s = d.deviceState || {};
+  return {
+    id: d.id, name: String(d.name || 'Cerradura Tedee').slice(0, 80),
+    connected: d.isConnected === true, state: Number.isInteger(s.state) ? s.state : null,
+    battery: Number.isInteger(s.batteryLevel) && s.batteryLevel >= 0 && s.batteryLevel <= 100 ? s.batteryLevel : null,
+    charging: s.isCharging === true,
+    doorState: Number.isInteger(s.doorState) ? s.doorState : null,
+    changedAt: Number.isFinite(Date.parse(s.lastStateChangedDate)) ? new Date(s.lastStateChangedDate).toISOString() : null,
+    canPull: d.deviceSettings?.pullSpringEnabled !== false,
+    canOperate: d.accessDetails?.remoteAccessDisabled !== true,
+    autoLock: typeof d.deviceSettings?.autoLockEnabled === 'boolean' ? d.deviceSettings.autoLockEnabled : null
+  };
+}
+async function tedeeLocks(env) {
+  const list = await tedeeRequest(env, '/lock');
+  if (!Array.isArray(list)) throw new Error('Lista de Tedee no válida');
+  return list.map(tedeeLock);
+}
+async function tedeeCommand(env, body) {
+  if (!Number.isSafeInteger(body?.id) || body.id <= 0 || !['lock', 'unlock', 'unlockOnly', 'pull'].includes(body.action)) {
+    return { error: 'Orden de Tedee no válida', status: 400 };
+  }
+  const lock = tedeeLock(await tedeeRequest(env, '/lock/' + body.id));
+  if (lock.id !== body.id) return { error: 'Cerradura de Tedee no válida', status: 400 };
+  if (!lock.connected) return { error: 'Tedee sin conexión. Revisa el Bridge.', status: 409 };
+  if (!lock.canOperate) return { error: 'Esta cuenta no tiene permitido controlar la cerradura a distancia.', status: 403 };
+  if (![2, 3, 6, 7].includes(lock.state)) return { error: 'La cerradura está ocupada o su estado no permite enviar una orden. Actualiza antes de continuar.', status: 409 };
+  if (body.action === 'lock' && lock.doorState === 2) return { error: 'El sensor indica que la puerta está abierta. Ciérrala antes de echar la llave.', status: 409 };
+  if (['unlock', 'pull'].includes(body.action) && !lock.canPull) return { error: 'El resbalón no está configurado en Tedee. Puedes usar «Desbloquear sin abrir».', status: 409 };
+  if (body.action === 'pull' && ![2, 7].includes(lock.state)) return { error: 'Primero desbloquea la cerradura antes de recoger solo el resbalón.', status: 409 };
+  // Mode 4 also pulls the latch when the lock is already unlocked.
+  const operation = { lock: 'lock', unlock: 'unlock?mode=4', unlockOnly: 'unlock?mode=3', pull: 'pull' }[body.action];
+  await tedeeRequest(env, '/lock/' + lock.id + '/operation/' + operation, 'POST');
+  return { lock };
+}
+async function tedeeHistory(env, id) {
+  const lock = tedeeLock(await tedeeRequest(env, '/lock/' + id));
+  if (lock.id !== id) throw new Error('Cerradura de Tedee no válida');
+  const list = await tedeeRequest(env, '/deviceactivity?DeviceId=' + id + '&Elements=20');
+  if (!Array.isArray(list)) throw new Error('Historial de Tedee no válido');
+  return list.filter(e => e.deviceId === id).slice(0, 20).map(e => ({
+    event: Number.isInteger(e.event) ? e.event : null,
+    date: Number.isFinite(Date.parse(e.date)) ? new Date(e.date).toISOString() : null
+  }));
 }
 async function switchbotRequest(env, path, body) {
   if (!env.SWITCHBOT_TOKEN || !env.SWITCHBOT_SECRET) throw new Error('Configura SWITCHBOT_TOKEN y SWITCHBOT_SECRET en Cloudflare');
@@ -1312,7 +1376,7 @@ export default {
         } catch (e) { return json({ error: 'Face ID: ' + e.message }, 403); }
       }
       if (path.startsWith('/admin/') && user !== 'antonio') return json({ error: 'solo el administrador' }, 403);
-      const sensitive = path === '/open' || path === '/audit' || path.startsWith('/admin/') || (path === '/cmode' && req.method === 'POST');
+      const sensitive = path === '/open' || path === '/audit' || path.startsWith('/admin/') || path === '/tedee/action' || (path === '/cmode' && req.method === 'POST');
       if (sensitive && !await stepOk(req, env, user)) return json({ error: 'reauth' }, 403);
       if (path === '/admin/devices') {
         const kv = mieleKV(env);
@@ -1630,6 +1694,24 @@ export default {
         if (!owned) return json({ error: 'Activa las notificaciones en este móvil' }, 404);
         try { await sendPush(env, record, { title: "Valle's House", body: 'Prueba de notificación. Recibirás los inicios y finales de todas las programaciones.', view: 'heating', tag: 'vallehouse-test' }); return json({ ok: true }); }
         catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/tedee' || path === '/tedee/action' || path === '/tedee/history') {
+        if (req.method !== (path === '/tedee/action' ? 'POST' : 'GET')) return json({ error: 'método no permitido' }, 405);
+        try {
+          if (path === '/tedee') return json({ configured: !!env.TEDEE_KEY, locks: env.TEDEE_KEY ? await tedeeLocks(env) : [] });
+          if (path === '/tedee/history') {
+            const id = new URL(req.url).searchParams.get('id');
+            if (!/^[1-9]\d{0,9}$/.test(id || '') || +id > 2147483647) return json({ error: 'Cerradura de Tedee no válida' }, 400);
+            return json({ events: await tedeeHistory(env, +id) });
+          }
+          let body;
+          try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
+          const result = await tedeeCommand(env, body);
+          if (result.error) return json({ error: result.error }, result.status);
+          const label = { lock: 'cerrar con llave', unlock: 'abrir', unlockOnly: 'desbloquear sin abrir', pull: 'recoger el resbalón' }[body.action];
+          await logAct(env, user, 'envió orden de ' + label + ' a Tedee: ' + result.lock.name);
+          return json({ ok: true });
+        } catch (e) { return json({ error: e.message }, 502); }
       }
       if (path === '/switchbot' || path === '/switchbot/press') {
         if (req.method !== (path === '/switchbot' ? 'GET' : 'POST')) return json({ error: 'método no permitido' }, 405);

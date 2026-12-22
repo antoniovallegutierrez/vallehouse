@@ -130,6 +130,19 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .orb.on{background:radial-gradient(circle at 30% 25%,#fbbf24,#c2410c);animation:pulse 2s infinite}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 4px rgba(251,191,36,.25),0 0 30px rgba(251,146,60,.6)}50%{box-shadow:0 0 0 14px rgba(251,191,36,.08),0 0 55px rgba(251,146,60,.9)}}
 .orb:disabled{opacity:.5}
+.td-card{max-width:560px;margin:16px auto;padding:22px 18px;border:1px solid #334155;border-radius:26px;background:radial-gradient(ellipse at top,rgba(59,130,246,.12),transparent 65%),#111c2e;box-shadow:0 16px 36px #0003}
+.td-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.td-head h3{margin:0;font-size:20px;overflow-wrap:anywhere}
+.td-online,.td-offline{font-size:12px;border-radius:999px;padding:6px 10px;white-space:nowrap}.td-online{background:#064e3b;color:#a7f3d0}.td-offline{background:#78350f;color:#fde68a}
+.td-state{text-align:center;font-size:22px;font-weight:750;margin:24px 0 6px;color:#f8fafc}.td-meta{text-align:center;color:#cbd5e1;font-size:13px;line-height:1.6;margin:6px 0}
+.td-battery{display:flex;justify-content:center;align-items:center;gap:8px;color:#cbd5e1;font-size:13px;margin:12px 0 20px}.td-battery meter{width:68px;height:12px;accent-color:#34d399}
+.td-controls{display:flex;justify-content:center;gap:24px;margin:22px 0}.td-controls .orb{width:clamp(105px,32vw,154px);height:clamp(105px,32vw,154px);border:1px solid #ffffff30;gap:8px;position:relative}
+.td-controls .td-close{background:radial-gradient(circle at 30% 20%,#fbbf24,#c2410c);box-shadow:0 8px 28px #f9731638,inset 0 2px 2px #ffffff40,inset 0 -6px 14px #0004}
+.td-controls .td-open{background:radial-gradient(circle at 30% 20%,#34d399,#047857);box-shadow:0 8px 28px #10b98138,inset 0 2px 2px #ffffff40,inset 0 -6px 14px #0004}
+.td-controls svg{width:36px;height:36px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.td-controls small{font-size:11px;font-weight:500;opacity:.9}
+.td-controls .orb:disabled{box-shadow:none;opacity:.4}.td-card button:focus-visible,.td-card summary:focus-visible{outline:3px solid #93c5fd;outline-offset:4px}
+.td-secondary{display:grid;grid-template-columns:1fr 1fr;gap:10px}.td-secondary button,.td-history button{padding:12px 8px;border:1px solid #475569;border-radius:12px;background:#1e293b;color:#e2e8f0;font-size:13px}.td-secondary button:disabled{opacity:.4}
+.td-history{margin-top:22px;border-top:1px solid #334155;padding-top:16px}.td-history summary{cursor:pointer;color:#e2e8f0;font-weight:650;padding:4px 0}.td-history button{margin:12px 0}.td-history ol{list-style:none;padding:0;margin:0}.td-history li{padding:10px 0;border-bottom:1px solid #334155;color:#e2e8f0;font-size:13px}.td-history time{display:block;color:#94a3b8;font-size:12px;margin-top:4px}
+@media(prefers-reduced-motion:reduce){.td-controls .orb{transition:none}}
 .alog.row{display:flex;justify-content:space-between;align-items:center}
 #cmForm{flex-wrap:wrap;gap:8px}
 #cmForm input{padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit}
@@ -265,6 +278,7 @@ input,select{max-width:100%}
     <button class="card" data-v="placa"><div class="ic"><img src="icons/placa.png" alt=""></div><div class="t">Placa inducción</div><div class="placaState" id="placaState">—</div></button>
     <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic"><img src="icons/calefaccion.png" alt=""></div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
     <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic"><img src="icons/telefonillo.png" alt=""></div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
+    <button class="card" data-v="tedee"><div class="ic"><img src="icons/tedee.svg" alt=""></div><div class="t">Tedee</div><div class="d">Cerradura y batería</div></button>
     <button class="card" data-v="switchbot"><div class="ic"><img src="icons/aire.png" alt=""></div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic"><img src="icons/luces.png" alt=""></div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
     <button class="card" data-v="miele"><span class="dot" hidden></span><div class="ic"><img src="icons/lavadora.png" alt=""></div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
@@ -353,6 +367,13 @@ input,select{max-width:100%}
   <div class="alog note">Los días elegidos, a la hora de inicio se activa el modo continuo y a la hora de fin se desactiva, salvo que siga otro horario en marcha. Puede tardar hasta 1 minuto.</div>
   <h2>Historial</h2>
   <div id="history">Cargando…</div>
+  </section>
+  <section id="v_tedee" hidden>
+  <h2>Cerradura Tedee</h2>
+  <div class="alog" id="tdState" role="status" aria-live="polite">Consultando…</div>
+  <div id="tdLocks"></div>
+  <button class="small" id="tdRefresh">Actualizar cerraduras</button>
+  <div class="alog note">Abrir quita el cierre y recoge el resbalón. «Desbloquear sin abrir» solo quita el cierre. Antes de cerrar con llave, comprueba que la puerta esté cerrada. Todas las órdenes piden confirmación.</div>
   </section>
   <section id="v_switchbot" hidden>
   <h2>Aire acondicionado</h2>
@@ -687,6 +708,7 @@ function showView(v) {
   $('v_admin').hidden = v !== 'admin';
   $('v_heating').hidden = v !== 'heating';
   $('v_portal').hidden = v !== 'portal';
+  $('v_tedee').hidden = v !== 'tedee';
   $('v_audit').hidden = v !== 'audit';
   $('v_access').hidden = v !== 'access';
   $('v_switchbot').hidden = v !== 'switchbot';
@@ -817,7 +839,7 @@ function logAct(a) {
 }
 
 let stepTok = null, stepWait = null, inviteCode = null;
-const needsStep = (path, opts) => path === '/open' || path === '/audit' || path.startsWith('/admin/') || (path === '/cmode' && opts.method === 'POST');
+const needsStep = (path, opts) => path === '/open' || path === '/audit' || path.startsWith('/admin/') || path === '/tedee/action' || (path === '/cmode' && opts.method === 'POST');
 function deviceLabel() {
   const ua = navigator.userAgent;
   const d = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Aparato';
@@ -1057,6 +1079,130 @@ function renderVelux() {
   }
   if (!vxHomes.length) box.appendChild(el('div', 'alog', 'Tu cuenta de VELUX ACTIVE no tiene ninguna casa.'));
 }
+let tdLocks = [], tdBusy = false, tdLoading = false;
+const tdHistories = new Map(), tdHistoryLoading = new Set(), tdHistoryOpen = new Set();
+function tedeeCanSend(lock, action) {
+  return !tdBusy && !tdLoading && lock.connected && lock.canOperate !== false && [2, 3, 6, 7].includes(lock.state)
+    && !(action === 'lock' && lock.doorState === 2)
+    && !(['unlock', 'pull'].includes(action) && lock.canPull === false)
+    && !(action === 'pull' && ![2, 7].includes(lock.state));
+}
+function tedeeEventLabel(event) {
+  const groups = [
+    [[32, 34, 36, 38, 59, 65, 66, 90, 94, 226, 227], 'Cerrada con llave'],
+    [[33, 35, 37, 39, 57, 61, 67, 68, 77, 78, 88, 93, 228, 229], 'Desbloqueada'],
+    [[51, 52, 53, 55, 60, 63, 76, 80, 81, 87, 91, 92, 230, 231, 234, 235], 'Resbalón recogido'],
+    [[47, 48, 49, 54, 58, 64, 79, 89, 232, 233, 8193], 'Cierre parcial']
+  ];
+  for (const [codes, label] of groups) if (codes.includes(event)) return label;
+  return ({ 40: 'Cerradura atascada', 41: 'Apagada', 42: 'Encendida', 43: 'Calibración', 44: 'Cerradura desmontada', 45: 'Alarma', 46: 'Carga de batería iniciada', 50: 'Carga de batería terminada', 56: 'Cierre aplazado', 62: 'PIN incorrecto', 74: 'Sin calibrar', 75: 'PIN no autorizado', 82: 'Huella no autorizada', 83: 'Puerta abierta', 84: 'Puerta cerrada', 85: 'Sensor sin calibrar', 86: 'Puerta abierta demasiado tiempo', 95: 'Límite de intentos de PIN', 101: 'Manipulación detectada', 224: 'Actualización por Bridge', 225: 'Actualización de la cerradura' })[event] || 'Otro evento de Tedee';
+}
+function renderTedeeHistory(id, box) {
+  box.replaceChildren();
+  const button = document.createElement('button'); button.textContent = tdHistoryLoading.has(id) ? 'Consultando…' : 'Actualizar historial';
+  button.disabled = tdHistoryLoading.has(id); button.onclick = () => loadTedeeHistory(id); box.appendChild(button);
+  const data = tdHistories.get(id);
+  if (!data || data.error || !data.events.length) {
+    const p = document.createElement('p'); p.className = 'td-meta';
+    p.textContent = data?.error || (tdHistoryLoading.has(id) ? 'Consultando las últimas 20 actividades…' : 'No hay actividades recientes.'); box.appendChild(p); return;
+  }
+  const list = document.createElement('ol');
+  for (const event of data.events) {
+    const row = document.createElement('li'); row.textContent = tedeeEventLabel(event.event);
+    const date = document.createElement('time');
+    if (event.date) { date.dateTime = event.date; date.textContent = new Date(event.date).toLocaleString('es-ES'); }
+    else date.textContent = 'Fecha no disponible';
+    row.appendChild(date); list.appendChild(row);
+  }
+  box.appendChild(list);
+}
+async function loadTedeeHistory(id) {
+  if (tdHistoryLoading.has(id)) return;
+  tdHistoryLoading.add(id);
+  const update = () => { const box = $('tdHistory-' + id); if (box) renderTedeeHistory(id, box); };
+  update();
+  try { const d = await api('/tedee/history?id=' + id); tdHistories.set(id, { events: d.events || [] }); }
+  catch (e) { if (e.message !== 'login') tdHistories.set(id, { error: 'No se pudo cargar el historial: ' + e.message }); }
+  finally { tdHistoryLoading.delete(id); update(); }
+}
+function renderTedee() {
+  const box = $('tdLocks'); box.replaceChildren();
+  const states = { 0: 'Sin calibrar', 1: 'Calibrando', 2: 'Sin cerrar con llave', 3: 'Cierre parcial', 4: 'Abriendo', 5: 'Cerrando', 6: 'Cerrada con llave', 7: 'Resbalón recogido', 8: 'Recogiendo resbalón', 9: 'Estado desconocido', 18: 'Actualizando' };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  for (const lock of tdLocks) {
+    const card = el('div', 'td-card'), head = el('div', 'td-head');
+    head.append(el('h3', '', lock.name), el('span', lock.connected ? 'td-online' : 'td-offline', lock.connected ? 'Conectada' : 'Sin conexión'));
+    const state = el('p', 'td-state', states[lock.state] || 'Estado desconocido');
+    const battery = el('div', 'td-battery');
+    if (lock.battery !== null) { const meter = el('meter'); meter.min = 0; meter.max = 100; meter.low = 20; meter.high = 50; meter.optimum = 100; meter.value = lock.battery; meter.setAttribute('aria-label', 'Nivel de batería'); battery.appendChild(meter); }
+    battery.appendChild(el('span', '', 'Batería: ' + (lock.battery === null ? 'sin datos' : lock.battery + ' %') + (lock.charging ? ' · Cargando' : '')));
+    const controls = el('div', 'td-controls'), secondary = el('div', 'td-secondary');
+    for (const [action, label] of [['unlock', 'Abrir'], ['lock', 'Cerrar'], ['unlockOnly', 'Desbloquear sin abrir'], ['pull', 'Solo resbalón']]) {
+      const button = el('button'); button.disabled = !tedeeCanSend(lock, action); button.dataset.tdAction = action;
+      if (action === 'unlock' || action === 'lock') {
+        button.className = 'orb ' + (action === 'unlock' ? 'td-open' : 'td-close');
+        button.setAttribute('aria-label', action === 'lock' ? 'Cerrar con llave' : label);
+        button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 32 32"><rect x="6" y="14" width="20" height="15" rx="4"/>' + (action === 'lock' ? '<path d="M10 14V9a6 6 0 0 1 12 0v5"/>' : '<path d="M10 14V9a6 6 0 0 1 12 0"/>') + '<circle cx="16" cy="21" r="1.5"/><path d="M16 23v2"/></svg>';
+        button.append(el('span', '', label), el('small', '', action === 'lock' ? 'con llave' : 'puerta de casa')); controls.appendChild(button);
+      } else { button.textContent = label; secondary.appendChild(button); }
+      button.onclick = () => sendTedee(lock, action);
+    }
+    const door = ({ 0: 'Sin sensor de puerta', 1: 'Sensor de puerta sin conexión', 2: 'Sensor: puerta abierta', 3: 'Sensor: puerta cerrada', 4: 'Sensor de puerta sin calibrar' })[lock.doorState] || 'Puerta: sin datos de sensor';
+    card.append(head, state, battery, controls, secondary, el('p', 'td-meta', door));
+    if (!lock.connected) card.appendChild(el('p', 'td-meta', 'Sin conexión: este es el último estado conocido.'));
+    if (lock.canOperate === false) card.appendChild(el('p', 'td-meta', 'Tu acceso no permite enviar órdenes a distancia.'));
+    if (lock.canPull === false) card.appendChild(el('p', 'td-meta', 'El resbalón no está configurado. Usa «Desbloquear sin abrir».'));
+    if (lock.autoLock !== null && lock.autoLock !== undefined) card.appendChild(el('p', 'td-meta', 'Cierre automático: ' + (lock.autoLock ? 'activado' : 'desactivado')));
+    if (lock.changedAt) card.appendChild(el('p', 'td-meta', 'Último cambio: ' + new Date(lock.changedAt).toLocaleString('es-ES')));
+    const history = el('details', 'td-history'); history.open = tdHistoryOpen.has(lock.id);
+    const events = el('div'); events.id = 'tdHistory-' + lock.id;
+    history.append(el('summary', '', 'Últimas actividades'), events); renderTedeeHistory(lock.id, events);
+    history.ontoggle = () => { if (history.open) { tdHistoryOpen.add(lock.id); if (!tdHistories.has(lock.id)) loadTedeeHistory(lock.id); } else tdHistoryOpen.delete(lock.id); };
+    card.appendChild(history); box.appendChild(card);
+  }
+  $('tdRefresh').disabled = tdBusy || tdLoading;
+}
+async function loadTedee() {
+  if (tdBusy || tdLoading) return;
+  tdLoading = true; renderTedee(); $('tdState').textContent = 'Consultando Tedee…';
+  try {
+    const d = await api('/tedee'); tdLocks = d.locks || [];
+    $('tdState').textContent = !d.configured ? 'Falta conectar Tedee: añade el secreto TEDEE_KEY en Cloudflare.'
+      : !tdLocks.length ? 'No hay cerraduras en esta cuenta de Tedee.'
+      : tdLocks.some(lock => !lock.connected) ? 'Hay cerraduras sin conexión. Revisa el Bridge. Los estados mostrados pueden ser antiguos.'
+      : 'Último estado comunicado por Tedee. Actualiza para comprobar los cambios.';
+  } catch (e) {
+    tdLocks = [];
+    if (e.message !== 'login') $('tdState').textContent = 'No se pudo consultar Tedee: ' + e.message;
+  } finally { tdLoading = false; renderTedee(); }
+}
+async function sendTedee(lock, action) {
+  if (!['lock', 'unlock', 'unlockOnly', 'pull'].includes(action) || !tedeeCanSend(lock, action)) return;
+  const questions = {
+    lock: '¿Cerrar con llave «' + lock.name + '»? Comprueba que la puerta esté cerrada.',
+    unlock: '¿Abrir «' + lock.name + '»? Se quitará el cierre y se recogerá el resbalón.',
+    unlockOnly: '¿Desbloquear «' + lock.name + '» sin abrir? Se quitará el cierre, sin recoger el resbalón.',
+    pull: '¿Recoger solo el resbalón de «' + lock.name + '»? La puerta podrá abrirse.'
+  };
+  const question = questions[action];
+  if (!confirm(question)) return;
+  tdBusy = true; renderTedee(); $('tdState').textContent = 'Enviando orden a Tedee…';
+  let message;
+  try {
+    await api('/tedee/action', { method: 'POST', body: JSON.stringify({ id: lock.id, action }) });
+    message = 'Orden enviada a «' + lock.name + '». Comprueba que la cerradura se haya movido.';
+  } catch (e) {
+    message = e.message === 'login' ? '' : 'No se pudo confirmar la orden: ' + e.message + ' Comprueba la cerradura antes de repetir.';
+  } finally {
+    tdBusy = false;
+    tdHistories.delete(lock.id);
+    if (session()) await loadTedee();
+    renderTedee();
+  }
+  if (message) { $('tdState').textContent = message; status(message); }
+}
+$('tdRefresh').onclick = loadTedee;
+
 let bots = [], sbBusy = false, sbLoading = false, sbError = '';
 const isAwning = b => /toldo/i.test(b.name);
 const isSalon = b => b.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('salon');
@@ -2527,6 +2673,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'velux') loadVelux();
   if (c.dataset.v === 'access') loadAccess();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
+  if (c.dataset.v === 'tedee') loadTedee();
   if (c.dataset.v === 'switchbot' || c.dataset.v === 'awning') loadBots();
   if (c.dataset.v === 'shelly' || c.dataset.v === 'lights') loadShelly();
   if (c.dataset.v === 'lights') loadHue();
@@ -2536,12 +2683,13 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
 };
 $('back').onclick = () => { showView('home'); status(''); homeStatus(); };
 $('logout').onclick = async () => {
-  if (modeBusy || Object.keys(timers).length || scheduleSaving || shBusy || sbBusy || cmBusy || mieleBusy || $('open').disabled) return status('Espera a que termine el cambio antes de cerrar sesión.', true);
+  if (modeBusy || Object.keys(timers).length || scheduleSaving || shBusy || sbBusy || tdBusy || cmBusy || mieleBusy || $('open').disabled) return status('Espera a que termine el cambio antes de cerrar sesión.', true);
   if (pushBusy) return status('Espera a que termine la operación de notificaciones.', true);
   $('logout').disabled = true;
   try { await removePush(); } catch {}
   stepTok = null; localStorage.removeItem('uhome'); localStorage.removeItem('vh'); if (sock) sock.close(); sock = null; rooms = []; shDevices = []; shStale = true; shFetchedAt = 0; bots = []; fzMeters = []; fzDisplayed = null; $('fzCard').textContent = '—'; $('sbList').replaceChildren(); $('awList').replaceChildren(); $('fzTemp').textContent = '—'; $('fzDetails').replaceChildren(); apiReads.clear(); pushActive = false; pushSub = null; showLogin(); $('logout').disabled = false;
   mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren(); $('plDevices').replaceChildren(); $('dwDevices').replaceChildren(); $('dwCard').textContent = 'Estado y controles';
+  tdLocks = []; tdHistories.clear(); tdHistoryOpen.clear(); $('tdLocks').replaceChildren(); $('tdState').textContent = 'Consultando…';
 };
 $('refresh').onclick = () => { if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
 $('home').onclick = () => setEco(0);
@@ -2555,6 +2703,7 @@ function refreshVisible() {
   else if (view === 'home') homeStatus();
   else if (view === 'freezer') loadFreezer();
   else if (view === 'portal') { loadCm(); loadHistory(); }
+  else if (view === 'tedee') loadTedee();
   else if (view === 'switchbot' || view === 'awning') loadBots();
   else if (mieleView(view)) loadMiele();
 }
@@ -2584,6 +2733,7 @@ setInterval(() => { if (view === 'home' && !document.hidden && session()) placaS
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
 setInterval(() => { if (view === 'velux' && !document.hidden && session() && !vxBusy) loadVelux(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
+setInterval(() => { if (view === 'tedee' && !document.hidden && session()) loadTedee(); }, 60000);
 setInterval(() => { if (mieleView(view) && !document.hidden && session() && !$('v_' + view).querySelector('details[open]') && !$('v_' + view).contains(document.activeElement)) loadMiele(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 checkAppVersion();
