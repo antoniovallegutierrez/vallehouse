@@ -2593,7 +2593,7 @@ $('login').onsubmit = async e => {
 };
 $('inviteGo').onclick = async () => {
   $('inviteGo').disabled = true; status('Registrando este aparato…');
-  try { await registerDevice({ invite: inviteCode }); inviteCode = null; $('inviteBox').hidden = true; }
+  try { await registerDevice({ invite: inviteCode }); inviteCode = null; $('inviteBox').hidden = true; $('faceid').hidden = false; }
   catch (e) { status(e.name === 'NotAllowedError' ? 'Registro cancelado' : (e.message || 'No se pudo registrar'), true); }
   finally { $('inviteGo').disabled = false; }
 };
@@ -2750,6 +2750,8 @@ if (location.hash.startsWith('#invite=')) {
   inviteCode = decodeURIComponent(location.hash.slice(8));
   history.replaceState(null, '', location.pathname + location.search);
   showLogin();
+  // A new device has no passkey yet, so signing in would only show the system's "no passkeys" error.
+  $('faceid').hidden = true;
   $('inviteBox').hidden = false;
   $('inviteText').textContent = 'Tienes una invitación para registrar este aparato. Pulsa el botón y confirma con Face ID o con la huella. Caduca a los 15 minutos.';
 }
