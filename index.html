@@ -2343,6 +2343,7 @@ setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Ob
 setInterval(() => { if ((view === 'shelly' || view === 'lights') && !document.hidden && session() && !$('shSensors').querySelector('form')) loadShelly(true); }, 60000);
 setInterval(() => { if (view === 'lights' && !document.hidden && session() && !hueBusy && !$('hueBox').querySelector('details[open]') && !$('hueBox').contains(document.activeElement)) loadHue(); }, 60000);
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
+setInterval(() => { if (view === 'home' && !document.hidden && session()) placaStatus().catch(() => {}); }, 30000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
 setInterval(() => { if (mieleView(view) && !document.hidden && session() && !$('v_' + view).querySelector('details[open]') && !$('v_' + view).contains(document.activeElement)) loadMiele(); }, 60000);

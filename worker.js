@@ -1204,11 +1204,12 @@ export default {
           return json({ configured, connected: true, checkedAt: new Date(at).toISOString(), [want === 'placa' ? 'hob' : 'dw']: brief, ...(cached ? { cached: true } : {}) });
         };
         const cached = await kv.get('miele_dev_cache', 'json');
-        if (cached && Date.now() - cached.at < 120000) return serve(cached.devices, cached.at, true);
+        // The hob is a safety warning, so it tolerates only a short cache; it also skips writing to KV to stay within write limits.
+        if (cached && Date.now() - cached.at < (want === 'placa' ? 20000 : 120000)) return serve(cached.devices, cached.at, true);
         try {
           const devices = await mieleRequest(env, '/devices?language=es');
           if (!devices || typeof devices !== 'object' || Array.isArray(devices)) throw new Error('Lista de Miele no válida');
-          await kv.put('miele_dev_cache', JSON.stringify({ at: Date.now(), devices }), { expirationTtl: 600 });
+          if (want !== 'placa') await kv.put('miele_dev_cache', JSON.stringify({ at: Date.now(), devices }), { expirationTtl: 600 });
           return serve(devices, Date.now(), false);
         } catch (e) {
           if (cached) return serve(cached.devices, cached.at, true);
