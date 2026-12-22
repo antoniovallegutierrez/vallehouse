@@ -264,10 +264,10 @@ input,select{max-width:100%}
 <form id="login" hidden>
   <p>Entra con Face ID o con la huella de tu aparato.</p>
   <button type="button" id="faceid">Entrar con Face ID</button>
-  <div id="inviteBox" hidden><p id="inviteText"></p><button type="button" id="inviteGo">Registrar este aparato</button></div>
+  <div id="inviteBox" hidden><p id="inviteText"></p><button type="button" id="inviteGo">Registrar este terminal</button></div>
   <details id="recovery"><summary>Recuperar acceso (solo Antonio)</summary>
     <label>Código de recuperación<input id="rcode" type="password" autocomplete="off" autocapitalize="none"></label>
-    <button>Registrar este aparato</button>
+    <button>Registrar este terminal</button>
   </details>
 </form>
 <div id="main" hidden>
@@ -2592,7 +2592,7 @@ $('login').onsubmit = async e => {
   catch (e) { status(e.name === 'NotAllowedError' ? 'Registro cancelado' : (e.message || 'No se pudo registrar'), true); }
 };
 $('inviteGo').onclick = async () => {
-  $('inviteGo').disabled = true; status('Registrando este aparato…');
+  $('inviteGo').disabled = true; status('Registrando este terminal…');
   try { await registerDevice({ invite: inviteCode }); inviteCode = null; $('inviteBox').hidden = true; $('faceid').hidden = false; }
   catch (e) { status(e.name === 'NotAllowedError' ? 'Registro cancelado' : (e.message || 'No se pudo registrar'), true); }
   finally { $('inviteGo').disabled = false; }
@@ -2610,7 +2610,7 @@ $('faceid').onclick = async () => {
     if (!fin.r.ok || fin.d.error) throw new Error(fin.d.error || fin.r.status);
     startSession(fin.d);
   } catch (e) {
-    if (e.name === 'NotAllowedError') status('Face ID cancelado o este aparato no tiene llave. Si es un aparato nuevo, pide una invitación a Antonio.', true);
+    if (e.name === 'NotAllowedError') status('Face ID cancelado o este terminal no tiene llave. Si es un terminal nuevo, pide una invitación a Antonio.', true);
     else status('No se pudo entrar con Face ID: ' + (e.message || 'error'), true);
   } finally { $('faceid').disabled = false; }
 };
@@ -2628,7 +2628,7 @@ async function loadAccess() {
     for (const x of d.devices) {
       const row = document.createElement('div'); row.className = 'acc';
       const info = document.createElement('div');
-      const t = document.createElement('b'); t.textContent = x.user + ' · ' + x.name + (x.id === mine ? ' (este aparato)' : '');
+      const t = document.createElement('b'); t.textContent = x.user + ' · ' + x.name + (x.id === mine ? ' (este terminal)' : '');
       const m = document.createElement('small'); m.textContent = 'Registrado: ' + fmt(x.created) + ' · Último uso: ' + fmt(x.lastUsed);
       info.append(t, document.createElement('br'), m);
       const b = document.createElement('button'); b.textContent = 'Quitar';
@@ -2753,7 +2753,7 @@ if (location.hash.startsWith('#invite=')) {
   // A new device has no passkey yet, so signing in would only show the system's "no passkeys" error.
   $('faceid').hidden = true;
   $('inviteBox').hidden = false;
-  $('inviteText').textContent = 'Tienes una invitación para registrar este aparato. Pulsa el botón y confirma con Face ID o con la huella. Caduca a los 15 minutos.';
+  $('inviteText').textContent = 'Tienes una invitación para registrar este terminal. Pulsa el botón y confirma con Face ID o con la huella. Caduca a los 15 minutos.';
 }
 if (creds() && session()) {
   const target = new URLSearchParams(location.search).get('v');

@@ -1334,7 +1334,7 @@ export default {
             }
             await kv.delete('recovery_fails');
             u = 'antonio'; ticket = 'recovery';
-          } else return json({ error: 'Necesitas una invitación de Antonio para registrar este aparato.' }, 403);
+          } else return json({ error: 'Necesitas una invitación de Antonio para registrar este terminal.' }, 403);
           const ids = JSON.parse(await kv.get(waKey('creds', u)) || '[]');
           if (ids.length >= 10) return json({ error: 'Ya hay 10 aparatos registrados. Quita alguno en Admin › Accesos.' }, 409);
           const challenge = waChallenge();
@@ -1893,8 +1893,9 @@ export default {
         };
         const VIA = { 0: 'sistema', 1: 'manual', 2: 'botón del aparato', 3: 'automático', 4: 'web', 5: 'app de Nuki', 6: 'cierre automático', 7: 'accesorio', 255: 'teclado' };
         const entries = (await g.json()).map(e => {
-          const mine = appUser(e);
-          const via = mine ? 'app Valle\'s House' : VIA[e.trigger];
+          // Rings and door sensor events come from the device itself, never from the account holder Nuki names.
+          const mine = [224, 240, 241].includes(e.action) ? 'Robot' : appUser(e);
+          const via = mine === 'Robot' ? '' : mine ? 'app Valle\'s House' : VIA[e.trigger];
           return { ts: e.date, who: mine || e.name || '', text: (ACT[e.action] || ('Acción ' + e.action)) + (via ? ' · ' + via : '') };
         });
         return json({ entries });
