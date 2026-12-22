@@ -1201,7 +1201,8 @@ export default {
             id: found.id, name: found.name, type: found.type, status: found.status, statusRaw: found.statusRaw, failure: found.failure, info: found.info,
             ...(want === 'lavavajillas' ? { program: found.program, phase: found.phase, remaining: found.remaining, startIn: found.startIn } : {})
           } : null;
-          return json({ configured, connected: true, checkedAt: new Date(at).toISOString(), [want === 'placa' ? 'hob' : 'dw']: brief, ...(cached ? { cached: true } : {}) });
+          const laundry = want === 'lavavajillas' ? list.filter(x => /lavadora|secadora|washing|washer|dryer/i.test([x.type, x.name].filter(Boolean).join(' '))).map(x => ({ id: x.id, name: x.name, type: x.type, status: x.status, statusRaw: x.statusRaw })) : undefined;
+          return json({ configured, connected: true, checkedAt: new Date(at).toISOString(), [want === 'placa' ? 'hob' : 'dw']: brief, ...(laundry ? { laundry } : {}), ...(cached ? { cached: true } : {}) });
         };
         const cached = await kv.get('miele_dev_cache', 'json');
         // The hob is a safety warning, so it tolerates only a short cache; it also skips writing to KV to stay within write limits.

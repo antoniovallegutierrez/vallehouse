@@ -261,7 +261,7 @@ input,select{max-width:100%}
     <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic"><img src="icons/telefonillo.png" alt=""></div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
     <button class="card" data-v="switchbot"><div class="ic"><img src="icons/aire.png" alt=""></div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic"><img src="icons/luces.png" alt=""></div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
-    <button class="card" data-v="miele"><div class="ic"><img src="icons/lavadora.png" alt=""></div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
+    <button class="card" data-v="miele"><span class="dot" hidden></span><div class="ic"><img src="icons/lavadora.png" alt=""></div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
     <button class="card" data-v="lavavajillas"><div class="ic"><img src="icons/lavavajillas.png" alt=""></div><div class="t">Lavavajillas</div><div class="d" id="dwCard">Estado y controles</div></button>
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><img src="icons/sensores.png" alt=""></div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
     <button class="card" data-v="awning"><div class="ic"><img src="icons/toldo.png" alt=""></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
@@ -748,9 +748,15 @@ async function homeStatus() {
       const data = await api('/miele/lavavajillas');
       if (!current()) return;
       const d = data.connected ? data.dw : null;
+      dot('miele', !data.connected || !Array.isArray(data.laundry) ? null : data.laundry.some(mieleRunning) ? 'on' : 'off');
       $('dwCard').textContent = !data.connected ? 'Cuenta sin conectar' : !d ? 'No encontrado' : [d.status, d.program, Number.isFinite(d.remaining) ? d.remaining + ' min restantes' : ''].filter(Boolean).join(' · ');
-    } catch (e) { if (e.message !== 'login' && current()) $('dwCard').textContent = 'No disponible'; }
+    } catch (e) { if (e.message !== 'login' && current()) { $('dwCard').textContent = 'No disponible'; setDot('miele', null); } }
   })();
+}
+// Miele: 5 en uso, 6 pausa, 11 retención de aclarado.
+function mieleRunning(x) {
+  if (Number.isInteger(x.statusRaw)) return [5, 6, 11].includes(x.statusRaw);
+  return /en uso|en funcionamiento|paus/i.test(x.status || '');
 }
 function placaOn(hob) {
   if (Number.isInteger(hob.statusRaw)) {
