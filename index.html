@@ -141,6 +141,68 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .shlight:disabled{opacity:.5;cursor:default}
 .shlight b{display:block;margin:8px 0;overflow-wrap:anywhere}
 .shlight span{font-size:13px;color:#d1d5db}
+.mldev{background:rgba(31,41,55,.75);border:1px solid rgba(255,255,255,.08);border-radius:20px;padding:16px;margin-bottom:12px}
+.mlhead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.mlname{font-size:17px;font-weight:700;overflow-wrap:anywhere}
+.mlmodel{font-size:12px;color:#9ca3af;margin-top:2px}
+.mlbadge{flex:none;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;background:#334155;color:#94a3b8;text-align:center}
+.mlbadge.run{background:#065f46;color:#d1fae5}
+.mlbadge.wait{background:#78350f;color:#fde68a}
+.mlbadge.err{background:#7f1d1d;color:#fecaca}
+.mlprog{font-size:15px;font-weight:600;margin-top:12px}
+.mlphase{font-size:13px;color:#cbd5e1;margin-top:2px}
+.mlbig{font-size:34px;font-weight:800;letter-spacing:-1px;color:#93c5fd;margin-top:8px}
+.mlbarw{height:8px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:6px}
+.mlbar{height:100%;background:linear-gradient(90deg,#38bdf8,#22d3ee)}
+.mltime{display:flex;justify-content:space-between;font-size:12px;color:#9ca3af;margin-top:4px}
+.mlgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:12px}
+.mlkv{background:rgba(17,24,39,.6);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:8px 10px}
+.mlkv .k{font-size:11px;color:#9ca3af}
+.mlkv .v{font-size:14px;font-weight:600;margin-top:2px;overflow-wrap:anywhere}
+.mlctl{margin-top:14px;display:flex;flex-direction:column;gap:10px}
+.mlctl .huerow{display:block}
+.mlctl input,.mlctl select,.huebody select,.huebody input[type=number]{max-width:100%;box-sizing:border-box;padding:10px;border:1px solid #4b5563;border-radius:10px;background:#111827;color:#fff;font:inherit}
+.mlctl button,.huebody button{padding:10px 12px;border:1px solid #4b5563;border-radius:10px;background:#243247;color:#e5e7eb}
+.mlhead>div{min-width:0}
+.mlbadge{max-width:52%;box-sizing:border-box}
+.apiform{display:flex;flex-direction:column;gap:10px;min-width:0}
+.apiform input:not([type=checkbox]):not([type=color]),.apiform select,.apiform textarea{box-sizing:border-box;max-width:100%;padding:10px;border:1px solid #4b5563;border-radius:10px;background:#111827;color:#fff;font:inherit}
+.apiform textarea{width:100%;font:12px monospace;min-height:150px}
+.apiform pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:12px}
+.apiform img{max-width:100%;border-radius:12px}
+.apiform button{padding:10px 12px;border:1px solid #4b5563;border-radius:10px;background:#243247;color:#fff}
+.apiform label{display:block;color:#cbd5e1;font-size:13px}
+.apiform label>span{display:block;margin-bottom:4px}
+.hueg{background:rgba(31,41,55,.75);border:1px solid rgba(255,255,255,.08);border-radius:20px;margin-bottom:12px;overflow:hidden}
+.hueg.on{border-color:rgba(245,158,11,.5)}
+.huebar{position:relative;display:flex;align-items:center;gap:10px;padding:14px;min-height:62px}
+.huefill{position:absolute;inset:0;background:linear-gradient(90deg,rgba(245,158,11,.38),rgba(251,191,36,.12));transition:width .2s}
+.huebar>.huetitle,.huebar>.hueswitch{position:relative}
+.huetitle{flex:1;min-width:0}
+.huetitle b{display:block;font-size:16px;overflow-wrap:anywhere}
+.huetitle span{font-size:12px;color:#cbd5e1}
+.hueswitch{width:52px;height:30px;border-radius:999px;background:#4b5563;border:none;padding:0;flex:none}
+.hueswitch.on{background:#f59e0b}
+.hueswitch::after{content:"";display:block;width:24px;height:24px;margin:3px;border-radius:50%;background:#fff;transition:transform .15s}
+.hueswitch.on::after{transform:translateX(22px)}
+.hueswitch:disabled{opacity:.45}
+.huebody{padding:0 14px 14px;display:flex;flex-direction:column;gap:10px}
+.huebody .huerow{display:block;font-size:13px;color:#d1d5db}
+.huelabel{font-size:12px;color:#9ca3af;display:block;margin-bottom:4px}
+.hueslider{width:100%;accent-color:#f59e0b}
+.huect{accent-color:#93c5fd}
+.huev{font-size:12px;color:#9ca3af}
+.huecolor{width:44px;height:36px;padding:0;border:1px solid #4b5563;border-radius:10px;background:none}
+.huepair{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.huescenes{display:flex;gap:8px;overflow-x:auto;padding:0 14px 14px}
+.huescene{flex:none;border:1px solid #4b5563;border-radius:999px;background:rgba(17,24,39,.6);color:#e5e7eb;padding:8px 14px;font-size:13px}
+.huescene.on{border-color:#f59e0b;color:#fde68a}
+.huescene.nat.on{border-color:#38bdf8;color:#bae6fd}
+.huemore{border-top:1px solid rgba(255,255,255,.08)}
+.huemore summary{padding:12px 14px;font-size:13px;color:#93c5fd;cursor:pointer}
+.huenested{padding:0 10px 10px;display:flex;flex-direction:column}
+.huenested .hueg{background:rgba(17,24,39,.55);margin-bottom:8px}
+.huemini{margin-top:6px;font-size:11px;padding:4px 8px;min-height:0}
 .huecard{border:1px solid #374151;border-radius:16px;background:rgba(31,41,55,.7);color:#fff;padding:14px;display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
 .huecard.on{border-color:#f59e0b}
 .huehead{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -199,10 +261,10 @@ input,select{max-width:100%}
     <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic"><img src="icons/telefonillo.png" alt=""></div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
     <button class="card" data-v="switchbot"><div class="ic"><img src="icons/aire.png" alt=""></div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic"><img src="icons/luces.png" alt=""></div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
-    <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><img src="icons/sensores.png" alt=""></div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
-    <button class="card" data-v="awning"><div class="ic"><img src="icons/toldo.png" alt=""></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
     <button class="card" data-v="miele"><div class="ic"><img src="icons/lavadora.png" alt=""></div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
     <button class="card" data-v="lavavajillas"><div class="ic"><img src="icons/lavavajillas.png" alt=""></div><div class="t">Lavavajillas</div><div class="d" id="dwCard">Estado y controles</div></button>
+    <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><img src="icons/sensores.png" alt=""></div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
+    <button class="card" data-v="awning"><div class="ic"><img src="icons/toldo.png" alt=""></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
     <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic"><img src="icons/notificaciones.png" alt=""></div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
     <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic"><img src="icons/admin.png" alt=""></div><div class="t">Admin</div><div class="d">Administración</div></button>
   </div>
@@ -306,8 +368,16 @@ input,select{max-width:100%}
   <h3 class="huet">Philips Hue</h3>
   <div class="alog" id="hueState" role="status" aria-live="polite">Consultando…</div>
   <button class="small" id="hueConnect" hidden>Conectar Philips Hue</button>
+  <div class="alog note" id="hueConnectNote" hidden>Se abrirá la página oficial de Philips para autorizar el acceso al puente.</div>
+  <div id="hueAll"></div>
   <div id="hueRooms"></div>
-  <div id="hueLights" class="shgrid"></div>
+  <h4 class="huet" id="hueOtherT" hidden>Luces sin habitación</h4>
+  <div id="hueLights"></div>
+  <h4 class="huet" id="hueSensorsT" hidden>Sensores de Hue</h4>
+  <div id="hueSensors" class="sngrid"></div>
+  <h4 class="huet" id="hueAutoT" hidden>Automatizaciones de Hue</h4>
+  <div id="hueAutos"></div>
+  <div id="hueManagement"></div>
   </div>
   </section>
   <section id="v_shelly" hidden>
@@ -587,6 +657,7 @@ async function setEco(v) {
   finally { modeBusy = false; $('home').disabled = false; $('away').disabled = false; }
 }
 function showView(v) {
+  if (v !== view) for (const c of apiStreams) c.abort();
   if ((v === 'admin' || v === 'audit') && session()?.user !== 'antonio') v = 'home';
   if (v !== 'heating' && !scheduleSaving) { $('schedForm').hidden = true; scEditing = null; }
   if (v !== 'portal' && !scheduleSaving) { $('cmForm').hidden = true; cmEditing = null; }
@@ -1073,7 +1144,6 @@ async function switchShelly(d, s) {
 }
 
 let hue = null, hueBusy = false;
-const HUE_EFFECTS = { none: 'Ninguno', colorloop: 'Ciclo de color', candle: 'Vela', fire: 'Chimenea', sparkle: 'Destellos', glisten: 'Brillo', opal: 'Ópalo', prism: 'Prisma', sunrise: 'Amanecer' };
 function hueXyHex(l) {
   if (!l.color) return '#ffaa55';
   const x = l.color.x, y = Math.max(l.color.y, 0.05), Y = Math.max((l.brightness ?? 100) / 100, 0.25);
@@ -1086,102 +1156,516 @@ function hueXyHex(l) {
   const h = c => ('0' + Math.round(Math.min(1, Math.max(0, gam(c))) * 255).toString(16)).slice(-2);
   return '#' + h(r) + h(g) + h(b);
 }
+function hueClear() {
+  for (const id of ['hueAll', 'hueRooms', 'hueLights', 'hueSensors', 'hueAutos', 'hueManagement']) $(id).replaceChildren();
+  for (const id of ['hueOtherT', 'hueSensorsT', 'hueAutoT']) $(id).hidden = true;
+}
 async function loadHue() {
   const box = $('hueBox'), st = $('hueState'), btn = $('hueConnect');
   try {
     const d = await api('/hue');
     box.hidden = false; st.hidden = false;
-    if (!d.configured) { hue = null; btn.hidden = true; st.textContent = 'Philips Hue no está configurado: faltan HUE_CLIENT_ID, HUE_CLIENT_SECRET o HUE_APP_ID en Cloudflare.'; $('hueRooms').replaceChildren(); $('hueLights').replaceChildren(); return; }
+    if (!d.configured) { hue = null; btn.hidden = $('hueConnectNote').hidden = true; st.textContent = 'Philips Hue no está configurado: faltan HUE_CLIENT_ID, HUE_CLIENT_SECRET o HUE_APP_ID en Cloudflare.'; hueClear(); return; }
     if (!d.connected) {
       hue = null;
       st.textContent = 'Philips Hue sin conectar. Conéctalo para controlar bombillas, colores y escenas.';
-      btn.hidden = session()?.user !== 'antonio';
-      $('hueRooms').replaceChildren(); $('hueLights').replaceChildren();
+      btn.hidden = $('hueConnectNote').hidden = session()?.user !== 'antonio';
+      hueClear();
       return;
     }
-    btn.hidden = true; hue = d; renderHue();
-  } catch (e) { if (e.message !== 'login') { box.hidden = false; st.hidden = false; st.textContent = 'Philips Hue no disponible: ' + e.message; } }
+    btn.hidden = $('hueConnectNote').hidden = true; hue = d; renderHue();
+  } catch (e) { if (e.message !== 'login') { hue = null; hueClear(); btn.hidden = $('hueConnectNote').hidden = true; box.hidden = false; st.hidden = false; st.textContent = 'Philips Hue no disponible: ' + e.message; } }
+}
+const HUE_EFFECT_NAMES = { no_effect: 'Ninguno', none: 'Ninguno', candle: 'Vela', fire: 'Chimenea', sparkle: 'Destellos', glisten: 'Brillo', opal: 'Ópalo', prism: 'Prisma', underwater: 'Bajo el agua', cosmos: 'Cosmos', sunbeam: 'Rayo de sol', enchant: 'Encanto', colorloop: 'Ciclo de color' };
+const HUE_TIMED_NAMES = { no_effect: 'Ninguno', sunrise: 'Amanecer', sunset: 'Atardecer' };
+const HUE_SIGNAL_NAMES = { on_off: 'Parpadeo', on_off_color: 'Parpadeo de color', alternating: 'Alternar colores' };
+const hueName = (map, v) => map[v] || v.replace(/_/g, ' ');
+const hueCount = n => n + (n === 1 ? ' luz' : ' luces');
+
+function hueLabelRow(text, node) {
+  const row = document.createElement('label'); row.className = 'huerow';
+  const t = document.createElement('span'); t.className = 'huelabel'; t.textContent = text;
+  row.append(t, node); return row;
+}
+function hueSlider(min, max, value, onDone, live) {
+  const s = document.createElement('input'); s.type = 'range'; s.min = min; s.max = max; s.value = value; s.className = 'hueslider'; s.disabled = hueBusy;
+  if (live) s.oninput = () => live(Number(s.value));
+  s.onchange = () => onDone(Number(s.value));
+  return s;
+}
+function hueBar(o) {
+  const bar = document.createElement('div'); bar.className = 'huebar';
+  const fill = document.createElement('div'); fill.className = 'huefill';
+  fill.style.width = (o.on && o.brightness !== null && o.brightness !== undefined ? o.brightness : 0) + '%';
+  const title = document.createElement('div'); title.className = 'huetitle';
+  const b = document.createElement('b'); b.textContent = o.name;
+  const sub = document.createElement('span'); sub.textContent = o.sub;
+  title.append(b, sub);
+  const sw = document.createElement('button'); sw.className = 'hueswitch' + (o.on ? ' on' : '');
+  sw.setAttribute('aria-label', (o.on ? 'Apagar ' : 'Encender ') + o.name);
+  sw.setAttribute('aria-pressed', o.on ? 'true' : 'false');
+  sw.disabled = hueBusy || o.disabled; sw.onclick = o.toggle;
+  bar.append(fill, title, sw);
+  return bar;
+}
+function hueColorRow(l, send) {
+  const rows = [];
+  if (l.brightness !== null) {
+    const val = document.createElement('span'); val.className = 'huev'; val.textContent = l.brightness + ' %';
+    const s = hueSlider(l.minBrightness || 1, 100, Math.max(l.minBrightness || 1, l.brightness), v => send({ brightness: v }, 'puso el brillo al ' + v + ' %'), v => val.textContent = v + ' %');
+    const row = hueLabelRow('Brillo', s); row.appendChild(val); rows.push(row);
+  }
+  if (l.color) {
+    const c = document.createElement('input'); c.type = 'color'; c.className = 'huecolor'; c.value = hueXyHex(l); c.disabled = hueBusy;
+    c.onchange = () => send({ hex: c.value }, 'cambió el color');
+    rows.push(hueLabelRow('Color', c));
+  }
+  if (l.ct) {
+    const s = hueSlider(l.ct.min, l.ct.max, l.ct.mirek || l.ct.min, v => send({ mirek: v }, 'ajustó el blanco'));
+    s.classList.add('huect');
+    rows.push(hueLabelRow('Blanco cálido ↔ frío', s));
+  }
+  return rows;
+}
+function hueExtraRows(l, send, isGroup) {
+  const rows = [];
+  if (!isGroup) {
+    const pair = document.createElement('div'); pair.className = 'huepair';
+    const name = document.createElement('input'); name.value = l.name; name.maxLength = 60; name.disabled = hueBusy; name.setAttribute('aria-label', 'Nombre de la luz');
+    const save = document.createElement('button'); save.className = 'small'; save.textContent = 'Renombrar luz'; save.disabled = hueBusy;
+    save.onclick = () => { if (name.value.trim()) send({ name: name.value.trim() }, 'renombró la luz'); };
+    pair.append(name, save); rows.push(hueLabelRow('Nombre', pair));
+  }
+  if (!isGroup && l.gradient?.max > 0) {
+    const wrap = document.createElement('div'); wrap.className = 'apiform';
+    const count = document.createElement('select'); count.setAttribute('aria-label', 'Número de colores del degradado'); count.disabled = hueBusy;
+    const max = Math.min(15, l.gradient.max);
+    for (let i = 1; i <= max; i++) { const o = document.createElement('option'); o.value = i; o.textContent = i + (i === 1 ? ' color' : ' colores'); count.appendChild(o); }
+    count.value = Math.min(max, Math.max(1, l.gradient.points || 2));
+    const palette = document.createElement('div'); palette.className = 'huepair';
+    const draw = () => {
+      const old = [...palette.querySelectorAll('input')].map(e => e.value); palette.replaceChildren();
+      for (let i = 0; i < Number(count.value); i++) {
+        const c = document.createElement('input'); c.type = 'color'; c.className = 'huecolor'; c.disabled = hueBusy;
+        c.value = old[i] || (l.gradient.colors?.[i] ? hueXyHex({color:l.gradient.colors[i],brightness:l.brightness}) : i % 2 ? '#3388ff' : '#ff8800'); c.setAttribute('aria-label', 'Color ' + (i + 1) + ' del degradado'); palette.appendChild(c);
+      }
+    };
+    count.onchange = draw; draw();
+    const mode = document.createElement('select'); mode.setAttribute('aria-label', 'Distribución del degradado'); mode.disabled = hueBusy;
+    for (const v of l.gradient.modes || []) { const o = document.createElement('option'); o.value = v; o.textContent = ({interpolated_palette:'Suave',interpolated_palette_mirrored:'Suave en espejo',random_pixelated:'Píxeles aleatorios'})[v] || v; mode.appendChild(o); }
+    const go = document.createElement('button'); go.textContent = 'Aplicar degradado'; go.disabled = hueBusy;
+    go.onclick = () => send({ gradient: { colors: [...palette.querySelectorAll('input')].map(c => c.value), ...(mode.value ? { mode: mode.value } : {}) } }, 'cambió el degradado');
+    wrap.append(count, palette); if (mode.childElementCount) wrap.appendChild(mode); wrap.appendChild(go);
+    rows.push(hueLabelRow('Degradado de colores', wrap));
+  }
+  if (!isGroup && l.effectsV2?.length) {
+    const wrap = document.createElement('div'); wrap.className = 'apiform';
+    const effect = document.createElement('select'); effect.disabled = hueBusy; effect.setAttribute('aria-label', 'Efecto avanzado');
+    for (const v of [...new Set(['no_effect', ...l.effectsV2])]) { const o = document.createElement('option'); o.value = v; o.textContent = hueName(HUE_EFFECT_NAMES, v); effect.appendChild(o); }
+    const color = document.createElement('input'); color.type = 'color'; color.className = 'huecolor'; color.value = hueXyHex(l); color.disabled = hueBusy;
+    const white = document.createElement('input'); white.type = 'checkbox'; white.disabled = hueBusy;
+    const mirek = document.createElement('input'); mirek.type = 'number'; mirek.min = l.ct?.min || 153; mirek.max = l.ct?.max || 500; mirek.value = l.ct?.mirek || 300; mirek.disabled = hueBusy;
+    const speed = hueSlider(0, 100, 50, () => {});
+    const go = document.createElement('button'); go.textContent = 'Aplicar efecto avanzado'; go.disabled = hueBusy;
+    go.onclick = () => {
+      if (white.checked && (!mirek.value || !mirek.checkValidity())) return status('Revisa el blanco del efecto', true);
+      send({ effectV2: { effect: effect.value, speed: Number(speed.value) / 100, ...(white.checked ? { mirek: Number(mirek.value) } : { hex: color.value }) } }, 'ajustó el efecto avanzado');
+    };
+    wrap.append(effect, hueLabelRow('Color del efecto', color), hueLabelRow('Usar blanco en lugar de color', white), hueLabelRow('Blanco del efecto (mirek)', mirek), hueLabelRow('Velocidad del efecto', speed), go);
+    rows.push(hueLabelRow('Efectos avanzados', wrap));
+  }
+  if (l.effects && l.effects.length) {
+    const sel = document.createElement('select'); sel.disabled = hueBusy;
+    for (const e of ['no_effect', ...l.effects]) {
+      const o = document.createElement('option'); o.value = e; o.textContent = hueName(HUE_EFFECT_NAMES, e);
+      if (e === (l.effect || 'no_effect')) o.selected = true; sel.appendChild(o);
+    }
+    sel.onchange = () => send({ effect: sel.value }, 'puso el efecto «' + hueName(HUE_EFFECT_NAMES, sel.value) + '»');
+    rows.push(hueLabelRow('Efecto', sel));
+  }
+  if (!isGroup && l.timedEffects && l.timedEffects.length) {
+    const wrap = document.createElement('span'); wrap.className = 'huepair';
+    const sel = document.createElement('select'); sel.disabled = hueBusy;
+    for (const e of ['no_effect', ...l.timedEffects]) {
+      const o = document.createElement('option'); o.value = e; o.textContent = hueName(HUE_TIMED_NAMES, e);
+      if (e === (l.timedEffect || 'no_effect')) o.selected = true; sel.appendChild(o);
+    }
+    const mins = document.createElement('select'); mins.disabled = hueBusy;
+    for (const m of [1, 5, 15, 30, 60, 120]) { const o = document.createElement('option'); o.value = m; o.textContent = m + ' min'; if (m === 30) o.selected = true; mins.appendChild(o); }
+    const go = document.createElement('button'); go.className = 'small'; go.textContent = 'Aplicar'; go.disabled = hueBusy;
+    go.onclick = () => send({ timedEffect: sel.value, duration: Number(mins.value) * 60000 }, 'puso «' + hueName(HUE_TIMED_NAMES, sel.value) + '» durante ' + mins.value + ' min');
+    wrap.append(sel, mins, go);
+    rows.push(hueLabelRow('Efecto con duración', wrap));
+  }
+  const trans = document.createElement('select'); trans.disabled = hueBusy;
+  for (const [v, t] of [[0, 'Inmediata'], [1000, '1 s'], [3000, '3 s'], [10000, '10 s'], [60000, '1 min'], [600000, '10 min']]) {
+    const o = document.createElement('option'); o.value = v; o.textContent = t; trans.appendChild(o);
+  }
+  const apply = document.createElement('button'); apply.className = 'small'; apply.textContent = 'Encender así'; apply.disabled = hueBusy;
+  apply.onclick = () => send({ on: true, dynamics: { duration: Number(trans.value) } }, 'encendió con transición de ' + (Number(trans.value) / 1000) + ' s');
+  const pair = document.createElement('span'); pair.className = 'huepair'; pair.append(trans, apply);
+  rows.push(hueLabelRow('Transición', pair));
+  const sig = document.createElement('span'); sig.className = 'huepair';
+  const alert = document.createElement('button'); alert.className = 'small'; alert.textContent = 'Destello suave'; alert.disabled = hueBusy;
+  alert.onclick = () => send({ alert: true }, 'hizo un destello suave');
+  sig.appendChild(alert);
+  for (const s of ['on_off', 'on_off_color', 'alternating']) {
+    const b = document.createElement('button'); b.className = 'small'; b.textContent = hueName(HUE_SIGNAL_NAMES, s); b.disabled = hueBusy;
+    b.onclick = () => send({ signal: s, signalDuration: 10000 }, 'hizo una señal luminosa');
+    sig.appendChild(b);
+  }
+  rows.push(hueLabelRow('Avisar con la luz (10 s)', sig));
+  if (!isGroup && l.dynamics && l.dynamics.speed !== null) {
+    const speed = hueSlider(0, 100, Math.round(l.dynamics.speed * 100), v => send({ dynamics: { speed: v / 100 } }, 'ajustó la velocidad dinámica'));
+    rows.push(hueLabelRow('Velocidad dinámica', speed));
+  }
+  if (!isGroup) {
+    if (l.owner) {
+      const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Localizar esta bombilla'; b.disabled = hueBusy;
+      b.onclick = () => hueDo('/hue/identify', { id: l.owner, label: 'localizó la luz «' + l.name + '»' });
+      rows.push(hueLabelRow('Identificar', b));
+    }
+    if (l.powerup) {
+    const pu = document.createElement('select'); pu.disabled = hueBusy;
+    for (const [v, t] of [['safety', 'Blanco brillante'], ['powerfail', 'Como estaba antes'], ['last_on_state', 'Último estado encendido'], ['custom', 'Personalizado']]) {
+      const o = document.createElement('option'); o.value = v; o.textContent = t; if (v === l.powerup) o.selected = true; pu.appendChild(o);
+    }
+    pu.onchange = () => send({ powerup: pu.value }, 'cambió el comportamiento al volver la luz');
+    rows.push(hueLabelRow('Al volver la corriente', pu));
+    }
+  }
+  return rows;
+}
+function hueDetails(summaryText, rows) {
+  if (!rows.length) return null;
+  const det = document.createElement('details'); det.className = 'huemore';
+  const sum = document.createElement('summary'); sum.textContent = summaryText;
+  det.appendChild(sum);
+  const body = document.createElement('div'); body.className = 'huebody';
+  for (const r of rows) body.appendChild(r);
+  det.appendChild(body);
+  return det;
+}
+function hueLightCard(l) {
+  const send = (change, label) => hueDo('/hue/light', { id: l.id, ...change, label: label + ' en «' + l.name + '»' });
+  const card = document.createElement('div'); card.className = 'hueg huelight' + (l.on ? ' on' : '');
+  const sub = [l.product || l.archetype.replace(/_/g, ' '), l.reachable === false ? 'sin conexión' : '', l.effect ? hueName(HUE_EFFECT_NAMES, l.effect) : ''].filter(Boolean).join(' · ');
+  card.appendChild(hueBar({
+    name: l.name, sub: sub || 'Luz', on: l.on, brightness: l.brightness, disabled: l.reachable === false,
+    toggle: () => send({ on: !l.on }, (l.on ? 'apagó' : 'encendió'))
+  }));
+  const body = document.createElement('div'); body.className = 'huebody';
+  for (const r of hueColorRow(l, send)) body.appendChild(r);
+  if (body.childElementCount) card.appendChild(body);
+  const more = hueDetails('Más opciones', hueExtraRows(l, send, false));
+  if (more) card.appendChild(more);
+  return card;
+}
+function hueGroupCard(r, byId, d) {
+  const card = document.createElement('div'); card.className = 'hueg huegroup' + (r.on ? ' on' : '');
+  const lights = (r.lights || []).map(id => byId[id]).filter(Boolean);
+  const onCount = lights.filter(l => l.on).length;
+  const send = (change, label) => hueDo('/hue/group', { id: r.grouped, ...change, label: label + ' en «' + r.name + '»' });
+  card.appendChild(hueBar({
+    name: r.name,
+    sub: hueCount(r.count ?? lights.length) + ((r.onCount ?? onCount) ? ' · ' + (r.onCount ?? onCount) + ' encendida' + ((r.onCount ?? onCount) === 1 ? '' : 's') : '') + (r.kind === 'zone' ? ' · zona' : ''),
+    on: r.on === true, brightness: r.brightness, disabled: !r.grouped,
+    toggle: () => send({ on: !r.on }, r.on ? 'apagó' : 'encendió')
+  }));
+  if (r.grouped) {
+    const body = document.createElement('div'); body.className = 'huebody';
+    const sample = lights.find(l => l.color) || lights.find(l => l.ct) || lights[0] || {};
+    for (const row of hueColorRow({ brightness: r.brightness === null ? 50 : r.brightness, minBrightness: 1, color: sample.color ? sample.color : null, ct: sample.ct || null }, send)) body.appendChild(row);
+    card.appendChild(body);
+  }
+  const scenes = (d.scenes || []).filter(s => s.group === r.id);
+  const smart = (d.smartScenes || []).filter(s => s.group === r.id);
+  if (scenes.length || smart.length) {
+    const row = document.createElement('div'); row.className = 'huescenes';
+    for (const s of scenes) {
+      const b = document.createElement('button'); b.className = 'huescene' + (s.active ? ' on' : ''); b.textContent = s.name; b.disabled = hueBusy;
+      b.onclick = () => hueDo('/hue/scene', { id: s.id, action: 'active', name: s.name, label: 'activó la escena «' + s.name + '» en «' + r.name + '»' });
+      row.appendChild(b);
+    }
+    for (const s of smart) {
+      const b = document.createElement('button'); b.className = 'huescene nat' + (s.active ? ' on' : ''); b.textContent = '☀ ' + s.name; b.disabled = hueBusy;
+      b.onclick = () => hueDo('/hue/smartscene', { id: s.id, on: !s.active, label: (s.active ? 'desactivó' : 'activó') + ' la escena natural «' + s.name + '»' });
+      row.appendChild(b);
+    }
+    card.appendChild(row);
+  }
+  if (r.id && session()?.user === 'antonio') {
+    const wrap = document.createElement('div'); wrap.className = 'huebody apiform';
+    const name = document.createElement('input'); name.placeholder = 'Nombre de la escena'; name.maxLength = 60; name.setAttribute('aria-label', 'Nombre de la nueva escena'); name.disabled = hueBusy;
+    const save = document.createElement('button'); save.textContent = 'Guardar luces actuales como escena'; save.disabled = hueBusy || !lights.length;
+    save.onclick = () => {
+      if (!name.value.trim()) return status('Escribe un nombre para la escena', true);
+      const actions = lights.map(l => {
+        const action = { on: { on: l.on } };
+        if (l.brightness !== null) action.dimming = { brightness: l.brightness };
+        if (l.ct?.mirek !== null && l.ct?.mirek !== undefined) action.color_temperature = { mirek: l.ct.mirek };
+        else if (l.color) action.color = { xy: l.color };
+        return { target: { rid: l.id, rtype: 'light' }, action };
+      });
+      hueManage({ method: 'POST', kind: 'scene', data: { metadata: { name: name.value.trim() }, group: { rid: r.id, rtype: r.kind }, actions } }, 'Guardar la nueva escena');
+    };
+    wrap.append(name, save); card.appendChild(hueDetails('Crear escena', [wrap]));
+  }
+  if (scenes.length) {
+    const settings = [];
+    for (const scene of scenes) {
+      const wrap = document.createElement('div'); wrap.className = 'huebody';
+      if (session()?.user === 'antonio') {
+        const name = document.createElement('input'); name.value = scene.name; name.maxLength = 60; name.setAttribute('aria-label', 'Nombre de la escena'); name.disabled = hueBusy;
+        const rename = document.createElement('button'); rename.textContent = 'Renombrar escena'; rename.disabled = hueBusy;
+        rename.onclick = () => { if (name.value.trim()) hueManage({ method: 'PUT', kind: 'scene', id: scene.id, data: { metadata: { name: name.value.trim() } } }, 'Renombrar la escena'); };
+        const remove = document.createElement('button'); remove.textContent = 'Borrar escena'; remove.disabled = hueBusy;
+        remove.onclick = () => hueManage({ method: 'DELETE', kind: 'scene', id: scene.id }, 'Borrar «' + scene.name + '». No se puede deshacer');
+        wrap.append(hueLabelRow('Nombre de la escena', name), rename, remove);
+      }
+      const mode = document.createElement('select'); mode.disabled = hueBusy;
+      for (const [id, name] of [['active', 'Normal'], ['static', 'Fija'], ...(scene.dynamic ? [['dynamic_palette', 'Dinámica']] : [])]) {
+        const o = document.createElement('option'); o.value = id; o.textContent = name; mode.appendChild(o);
+      }
+      wrap.appendChild(hueLabelRow('Forma de activar', mode));
+      const brightness = hueSlider(1, 100, 100, () => {});
+      wrap.appendChild(hueLabelRow('Brillo de la escena', brightness));
+      const transition = document.createElement('input'); transition.type = 'number'; transition.min = 0; transition.max = 6000; transition.value = 0; transition.disabled = hueBusy;
+      wrap.appendChild(hueLabelRow('Transición (segundos)', transition));
+      let speed, auto;
+      if (scene.dynamic) {
+        speed = hueSlider(0, 100, Math.round((scene.speed ?? 0.5) * 100), () => {});
+        wrap.appendChild(hueLabelRow('Velocidad', speed));
+        auto = document.createElement('input'); auto.type = 'checkbox'; auto.checked = scene.autoDynamic; auto.disabled = hueBusy;
+        wrap.appendChild(hueLabelRow('Activar siempre como dinámica', auto));
+      }
+      const go = document.createElement('button'); go.className = 'small'; go.textContent = 'Aplicar y activar'; go.disabled = hueBusy;
+      go.onclick = () => {
+        const duration = Number(transition.value) * 1000;
+        if (!transition.value.trim() || !Number.isFinite(duration) || duration < 0 || duration > 6000000) return status('La transición va de 0 a 6000 segundos', true);
+        hueDo('/hue/scene', { id: scene.id, name: scene.name, action: mode.value, brightness: Number(brightness.value), duration, ...(speed ? { speed: Number(speed.value) / 100, autoDynamic: auto.checked } : {}) });
+      };
+      wrap.appendChild(go);
+      settings.push(hueDetails(scene.name, [wrap]));
+    }
+    card.appendChild(hueDetails('Opciones de las escenas', settings));
+  }
+  if (lights.length) {
+    const det = document.createElement('details'); det.className = 'huemore';
+    const sum = document.createElement('summary'); sum.textContent = 'Luces de ' + r.name + ' (' + lights.length + ')';
+    det.appendChild(sum);
+    const inner = document.createElement('div'); inner.className = 'huenested';
+    for (const l of lights) inner.appendChild(hueLightCard(l));
+    det.appendChild(inner); card.appendChild(det);
+  }
+  if (r.grouped) {
+    const more = hueDetails('Más opciones de ' + r.name, hueExtraRows({ effects: r.effects || [] }, send, true));
+    if (more) card.appendChild(more);
+  }
+  return card;
+}
+function hueSensorTile(s) {
+  const t = document.createElement('div'); t.className = 'sntile' + (s.kind === 'motion' && s.value ? ' ok' : '');
+  const icon = { motion: '🚶', temperature: '🌡️', light_level: '☀️', contact: '🚪', tamper: '🔧' }[s.kind] || '📟';
+  const value = s.kind === 'motion' ? (s.value ? 'Movimiento' : 'Sin movimiento')
+    : s.kind === 'temperature' ? (s.value === null ? '—' : s.value.toFixed(1) + ' °C')
+    : s.kind === 'light_level' ? (s.value === null ? '—' : (s.value === 0 ? 0 : Math.round(10 ** ((s.value - 1) / 10000))) + ' lx')
+    : s.kind === 'contact' ? (s.value ? 'Cerrado' : 'Abierto')
+    : s.value ? 'Manipulado' : 'Correcto';
+  const bat = s.battery && s.battery.level !== null ? ' · ' + s.battery.level + ' %' : '';
+  t.innerHTML = '<div class="si"></div><div class="sv"></div><div class="sl"></div>';
+  t.querySelector('.si').textContent = icon;
+  t.querySelector('.sv').textContent = value;
+  t.querySelector('.sl').textContent = s.name + bat;
+  if (['motion', 'temperature', 'light_level', 'contact'].includes(s.kind)) {
+    const b = document.createElement('button'); b.className = 'small huemini'; b.textContent = s.enabled ? 'Activado' : 'Desactivado'; b.disabled = hueBusy;
+    b.onclick = () => hueDo('/hue/sensor', { id: s.id, kind: s.kind, enabled: !s.enabled, label: (s.enabled ? 'desactivó' : 'activó') + ' el sensor «' + s.name + '»' });
+    t.appendChild(b);
+  }
+  return t;
 }
 function renderHue() {
   const d = hue; if (!d) return;
-  const st = $('hueState');
-  const total = (d.lights || []).length;
-  st.textContent = 'Philips Hue · ' + total + (total === 1 ? ' luz' : ' luces') + ' · actualizado ' + new Date(d.checkedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  const lights = d.lights || [];
+  const byId = Object.fromEntries(lights.map(l => [l.id, l]));
+  const on = lights.filter(l => l.on).length;
+  $('hueState').textContent = 'Philips Hue · ' + hueCount(lights.length) + ' · ' + on + ' encendida' + (on === 1 ? '' : 's') + ' · actualizado ' + new Date(d.checkedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  const all = $('hueAll'); all.replaceChildren();
+  if (d.all && lights.length) {
+    all.appendChild(hueGroupCard({ id: '', kind: 'home', name: 'Todas las luces', grouped: d.all, on: on > 0, brightness: d.allState?.brightness ?? null, effects: [], lights: [], count: lights.length, onCount: on }, byId, d));
+  }
   const rooms = $('hueRooms'); rooms.replaceChildren();
-  for (const r of d.rooms || []) {
-    const row = document.createElement('div'); row.className = 'huecard' + (r.on ? ' on' : '');
-    const head = document.createElement('div'); head.className = 'huehead';
-    const name = document.createElement('span'); name.className = 'huename'; name.textContent = r.name;
-    const tog = document.createElement('button'); tog.className = 'small'; tog.disabled = hueBusy || !r.grouped;
-    tog.textContent = r.on ? 'Encendidas' : r.on === null ? 'Sin datos' : 'Apagadas';
-    tog.onclick = () => hueDo('/hue/group', { id: r.grouped, on: !r.on, label: (r.on ? 'apagó' : 'encendió') + ' todas las luces de «' + r.name + '»' });
-    head.append(name, tog); row.appendChild(head);
-    if (r.brightness !== null && r.grouped) {
-      const br = document.createElement('label'); br.className = 'huerow';
-      br.append(document.createTextNode('Brillo'));
-      const s = document.createElement('input'); s.type = 'range'; s.min = 1; s.max = 100; s.value = Math.max(1, r.brightness); s.disabled = hueBusy;
-      const val = document.createElement('span'); val.textContent = r.brightness + ' %';
-      s.oninput = () => val.textContent = s.value + ' %';
-      s.onchange = () => hueDo('/hue/group', { id: r.grouped, brightness: Number(s.value), label: 'ajustó el brillo de «' + r.name + '» a ' + s.value + ' %' });
-      br.append(s, val); row.appendChild(br);
-    }
-    const scenes = (d.scenes || []).filter(s => s.group === r.id);
-    if (scenes.length) {
-      const chips = document.createElement('div'); chips.className = 'huescenes';
-      for (const sc of scenes) {
-        const b = document.createElement('button'); b.className = 'huechip'; b.textContent = sc.name; b.disabled = hueBusy;
-        b.onclick = () => hueDo('/hue/scene', { id: sc.id, name: sc.name });
-        chips.appendChild(b);
-      }
-      row.appendChild(chips);
-    }
-    rooms.appendChild(row);
-  }
+  for (const r of d.rooms || []) rooms.appendChild(hueGroupCard(r, byId, d));
+  const used = new Set((d.rooms || []).flatMap(r => r.lights || []));
+  const rest = lights.filter(l => !used.has(l.id));
+  $('hueOtherT').hidden = !rest.length;
   const box = $('hueLights'); box.replaceChildren();
-  for (const l of d.lights || []) box.appendChild(hueCard(l));
-  if (!total && !(d.rooms || []).length) box.innerHTML = '<div class="alog note" style="grid-column:1/-1">El puente no tiene luces todavía.</div>';
+  for (const l of rest) box.appendChild(hueLightCard(l));
+  const sensors = d.sensors || [];
+  $('hueSensorsT').hidden = !sensors.length;
+  const sb = $('hueSensors'); sb.replaceChildren();
+  for (const s of sensors) sb.appendChild(hueSensorTile(s));
+  const autos = d.automations || [];
+  $('hueAutoT').hidden = !autos.length;
+  const ab = $('hueAutos'); ab.replaceChildren();
+  for (const a of autos) {
+    const row = document.createElement('div'); row.className = 'huecard';
+    const head = document.createElement('div'); head.className = 'huehead';
+    const n = document.createElement('span'); n.className = 'huename'; n.textContent = a.name;
+    const b = document.createElement('button'); b.className = 'small'; b.textContent = a.enabled ? 'Activada' : 'Desactivada'; b.disabled = hueBusy;
+    b.onclick = () => hueDo('/hue/automation', { id: a.id, enabled: !a.enabled, label: (a.enabled ? 'desactivó' : 'activó') + ' la automatización «' + a.name + '»' });
+    head.append(n, b); row.appendChild(head); ab.appendChild(row);
+  }
+  if (!lights.length && !(d.rooms || []).length) $('hueLights').innerHTML = '<div class="alog note">El puente no tiene luces todavía.</div>';
+  const manage = $('hueManagement');
+  if (session()?.user === 'antonio' && !manage.childElementCount) {
+    manage.append(hueRoomManager(), apiWorkbench('hue'));
+  }
 }
-function hueCard(l) {
-  const card = document.createElement('div'); card.className = 'huecard' + (l.on ? ' on' : '');
-  const head = document.createElement('div'); head.className = 'huehead';
-  const name = document.createElement('span'); name.className = 'huename'; name.textContent = l.name;
-  const tog = document.createElement('button'); tog.className = 'small'; tog.textContent = l.on ? 'Encendida' : 'Apagada'; tog.disabled = hueBusy;
-  tog.onclick = () => hueDo('/hue/light', { id: l.id, on: !l.on, label: (l.on ? 'apagó' : 'encendió') + ' la luz «' + l.name + '»' });
-  head.append(name, tog); card.appendChild(head);
-  if (l.brightness !== null) {
-    const row = document.createElement('label'); row.className = 'huerow';
-    row.append(document.createTextNode('Brillo'));
-    const s = document.createElement('input'); s.type = 'range'; s.min = 1; s.max = 100; s.value = Math.max(1, l.brightness); s.disabled = hueBusy;
-    const val = document.createElement('span'); val.textContent = l.brightness + ' %';
-    s.oninput = () => val.textContent = s.value + ' %';
-    s.onchange = () => hueDo('/hue/light', { id: l.id, brightness: Number(s.value), label: 'ajustó el brillo de «' + l.name + '» a ' + s.value + ' %' });
-    row.append(s, val); card.appendChild(row);
+async function hueManage(order, label) {
+  if (hueBusy || session()?.user !== 'antonio' || !confirm('¿' + label + '?')) return;
+  hueBusy = true;
+  try {
+    await api('/hue/resource', { method: 'POST', body: JSON.stringify({ ...order, confirmed: true }) });
+    $('hueManagement').replaceChildren();
+    status('Cambio aceptado por Hue');
+  } catch (e) { if (e.message !== 'login') status('Hue: ' + e.message, true); }
+  finally { hueBusy = false; await loadHue(); }
+}
+function hueRoomManager() {
+  const form = document.createElement('div'); form.className = 'apiform';
+  const choose = document.createElement('select'); choose.setAttribute('aria-label', 'Habitación o zona para editar');
+  const add = document.createElement('option'); add.value = ''; add.textContent = 'Crear habitación o zona'; choose.appendChild(add);
+  for (const r of hue.rooms || []) { const o = document.createElement('option'); o.value = r.id; o.textContent = r.name; choose.appendChild(o); }
+  const kind = document.createElement('select');
+  for (const [id, text] of [['room','Habitación'],['zone','Zona']]) { const o = document.createElement('option'); o.value = id; o.textContent = text; kind.appendChild(o); }
+  const name = document.createElement('input'); name.maxLength = 60; name.setAttribute('aria-label', 'Nombre de habitación o zona');
+  const lights = document.createElement('div');
+  const update = () => {
+    const r = (hue.rooms || []).find(r => r.id === choose.value);
+    name.value = r?.name || ''; kind.value = r?.kind || 'room'; kind.disabled = !!r; lights.replaceChildren();
+    for (const l of hue.lights || []) {
+      const check = document.createElement('input'); check.type = 'checkbox'; check.value = l.id; check.checked = !!r?.lights.includes(l.id);
+      const label = document.createElement('label'); label.append(check, document.createTextNode(' ' + l.name)); lights.appendChild(label);
+    }
+  };
+  choose.onchange = update; update();
+  const save = document.createElement('button'); save.textContent = 'Guardar habitación o zona';
+  save.onclick = () => {
+    if (!name.value.trim()) return status('Escribe un nombre', true);
+    const selected = [...lights.querySelectorAll('input:checked')].map(c => hue.lights.find(l => l.id === c.value));
+    const children = kind.value === 'room' ? [...new Set(selected.map(l => l.owner).filter(Boolean))].map(rid => ({ rid, rtype:'device' })) : selected.map(l => ({ rid:l.id, rtype:'light' }));
+    const r = (hue.rooms || []).find(r => r.id === choose.value);
+    hueManage({ method:r?'PUT':'POST',kind:kind.value,...(r?{id:r.id}:{}),data:{metadata:{name:name.value.trim(),archetype:r?.archetype || 'other'},children} }, 'Guardar el grupo. Las luces pueden cambiar de habitación');
+  };
+  const remove = document.createElement('button'); remove.textContent = 'Borrar habitación o zona';
+  remove.onclick = () => {
+    const r = (hue.rooms || []).find(r => r.id === choose.value);
+    if (r) hueManage({method:'DELETE',kind:r.kind,id:r.id}, 'Borrar «' + r.name + '» y sus escenas. No se puede deshacer');
+  };
+  form.append(choose,hueLabelRow('Tipo',kind),hueLabelRow('Nombre',name),lights,save,remove);
+  return hueDetails('Habitaciones y zonas: crear, editar o borrar',[form]);
+}
+const apiStreams = new Set();
+const HUE_RESOURCE_NAMES = { light:'Luces',grouped_light:'Grupos de luces',room:'Habitaciones',zone:'Zonas',scene:'Escenas',smart_scene:'Escenas naturales y horarios',behavior_instance:'Automatizaciones',behavior_script:'Tipos de automatización',device:'Dispositivos',motion:'Movimiento',temperature:'Temperatura',light_level:'Iluminación',contact:'Contacto',button:'Botones',relative_rotary:'Mandos giratorios',device_power:'Baterías',bridge:'Puente',bridge_home:'Casa',entertainment_configuration:'Áreas de entretenimiento',geolocation:'Ubicación',zigbee_device_discovery:'Buscar dispositivos',device_software_update:'Actualizaciones' };
+function apiWorkbench(service, device) {
+  const isHue = service === 'hue', admin = session()?.user === 'antonio';
+  const form = document.createElement('div'); form.className = 'apiform';
+  const note = document.createElement('div'); note.className = 'note';
+  note.textContent = isHue ? 'Acceso a todos los recursos que publique tu puente: consulta, creación, edición y borrado. Las opciones poco habituales se editan en formato JSON. No pegues claves ni contraseñas. La sincronización de música y vídeo requiere conexión local, no este servidor en la nube.'
+    : 'Consulta programas recientes, consumibles, averías, cámara, mapas y eventos si el aparato los admite. Antonio también puede enviar los campos completos de las órdenes de la API.';
+  const resource = document.createElement('select'); resource.setAttribute('aria-label', isHue ? 'Recurso Hue' : 'Información Miele');
+  const mieleNames = {device:'Toda la información',ident:'Modelo e identificación',state:'Estado completo',lastUsedPrograms:'Últimos programas',fillingLevels:'Consumibles',failureDetails:'Detalle de averías',camera:'Cámara',rooms:'Mapas y habitaciones del robot',actions:'Todas las acciones disponibles',programs:'Todos los programas y parámetros',events:'Eventos en directo (hasta 1 minuto)'};
+  for (const id of isHue ? [...new Set([...(hue.resourceTypes || []),'scene','room','zone','smart_scene','behavior_instance'])].sort() : Object.keys(mieleNames)) {
+    const o = document.createElement('option'); o.value = id; o.textContent = isHue ? HUE_RESOURCE_NAMES[id] || id.replace(/_/g,' ') : mieleNames[id]; resource.appendChild(o);
   }
-  if (l.color) {
-    const row = document.createElement('label'); row.className = 'huerow';
-    row.append(document.createTextNode('Color'));
-    const c = document.createElement('input'); c.type = 'color'; c.value = hueXyHex(l); c.disabled = hueBusy;
-    c.onchange = () => hueDo('/hue/light', { id: l.id, hex: c.value, label: 'cambió el color de «' + l.name + '»' });
-    row.appendChild(c); card.appendChild(row);
-  }
-  if (l.ct) {
-    const row = document.createElement('label'); row.className = 'huerow';
-    row.append(document.createTextNode('Blanco cálido ↔ frío'));
-    const s = document.createElement('input'); s.type = 'range'; s.min = l.ct.min; s.max = l.ct.max; s.value = l.ct.mirek || l.ct.min; s.disabled = hueBusy || l.ct.mirek === null;
-    s.onchange = () => hueDo('/hue/light', { id: l.id, mirek: Number(s.value), label: 'ajustó el blanco de «' + l.name + '»' });
-    row.appendChild(s); card.appendChild(row);
-  }
-  if (l.effects.length) {
-    const row = document.createElement('label'); row.className = 'huerow';
-    row.append(document.createTextNode('Efecto'));
-    const sel = document.createElement('select');
-    const opts = [...new Set(['none', ...l.effects])];
-    for (const e of opts) { const o = document.createElement('option'); o.value = e; o.textContent = HUE_EFFECTS[e] || e; if (e === (l.effect || 'none')) o.selected = true; sel.appendChild(o); }
-    sel.disabled = hueBusy;
-    sel.onchange = () => hueDo('/hue/light', { id: l.id, effect: sel.value, label: 'puso el efecto «' + (HUE_EFFECTS[sel.value] || sel.value) + '» en «' + l.name + '»' });
-    row.appendChild(sel); card.appendChild(row);
-  }
-  return card;
+  const item = document.createElement('select'); item.setAttribute('aria-label','Elemento Hue'); item.hidden = !isHue;
+  const method = document.createElement('select'); method.setAttribute('aria-label','Operación de la API');
+  const payload = document.createElement('textarea'); payload.setAttribute('aria-label','Datos de la operación en JSON'); payload.value = '{}';
+  const readout = document.createElement('pre'); readout.setAttribute('aria-live','polite');
+  const photo = document.createElement('img'); photo.alt = 'Imagen actual del aparato Miele'; photo.hidden = true;
+  const run = document.createElement('button'); run.textContent = 'Consultar';
+  let records = [], busy = false, stream = null;
+  const operations = () => {
+    method.replaceChildren();
+    const options = isHue ? [['GET','Consultar'],['PUT','Editar'],['POST','Crear'],['DELETE','Borrar']] : [['GET','Consultar'],...(admin && ['actions','programs','rooms'].includes(resource.value) ? [['PUT','Enviar orden avanzada']] : [])];
+    for (const [id,text] of options) { const o = document.createElement('option'); o.value = id; o.textContent = text; method.appendChild(o); }
+    item.replaceChildren(); const o = document.createElement('option'); o.value = ''; o.textContent = 'Todos / nuevo elemento'; item.appendChild(o);
+    payload.value = '{}'; records = []; readout.textContent = ''; photo.hidden = true; changed();
+  };
+  const changed = () => {
+    payload.hidden = !['PUT','POST'].includes(method.value);
+    item.disabled = method.value === 'POST';
+    run.textContent = method.options[method.selectedIndex]?.textContent || 'Consultar';
+  };
+  resource.onchange = operations; method.onchange = changed;
+  item.onchange = () => {
+    const r = records.find(r => r.id === item.value);
+    readout.textContent = r ? JSON.stringify(r,null,2) : '';
+    const data = {};
+    if (r?.metadata) data.metadata = { name:r.metadata.name, ...(r.metadata.archetype ? {archetype:r.metadata.archetype} : {}) };
+    for (const k of ['configuration','enabled','week_timeslots','transition_duration','actions','palette','speed','auto_dynamic','children']) if (r?.[k] !== undefined) data[k] = r[k];
+    payload.value = JSON.stringify(data,null,2);
+  };
+  operations();
+  const det = hueDetails(isHue ? 'Gestión completa de la API de Hue' : 'Más información y funciones de Miele',[form]);
+  det.addEventListener('toggle',()=>{if(!det.open)stream?.abort();});
+  run.onclick = async () => {
+    if (stream) { stream.abort(); return; }
+    if (busy || !form.isConnected || (isHue ? hueBusy : mieleBusy || mieleLoading)) return;
+    const writing = method.value !== 'GET';
+    let data;
+    if (writing) {
+      if (!admin || (!isHue && mieleStale)) return status('Actualiza los datos antes de enviar órdenes',true);
+      if (isHue && method.value !== 'POST' && !item.value) return status('Consulta y selecciona primero un elemento',true);
+      if (['PUT','POST'].includes(method.value)) {
+        try { data = JSON.parse(payload.value); } catch { return status('Los datos no tienen un formato JSON válido',true); }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return status('Los datos deben ser un objeto JSON',true);
+      }
+      if (!confirm(method.value === 'DELETE' ? '¿Borrar este elemento? No se puede deshacer y puede afectar a sus escenas o automatizaciones.' : '¿Enviar este cambio a '+(isHue?'Hue':'Miele')+'? Comprueba que sea seguro hacerlo.')) return;
+    }
+    busy = true; run.disabled = true; resource.disabled = item.disabled = method.disabled = payload.disabled = true;
+    if (writing) { if (isHue) hueBusy = true; else mieleBusy = true; }
+    let done = false;
+    try {
+      if (!isHue && resource.value === 'events') {
+        stream = new AbortController(); apiStreams.add(stream); run.disabled = false; run.textContent = 'Detener eventos';
+        const r = await fetch(API+'/miele/events?id='+encodeURIComponent(device.id),{headers:{authorization:'Bearer '+session().token},signal:stream.signal});
+        if (!r.ok) throw new Error('No se pudieron abrir los eventos de Miele ('+r.status+')');
+        const reader = r.body.getReader(), decoder = new TextDecoder();
+        readout.textContent = 'Escuchando cambios durante un máximo de un minuto…\n';
+        while (true) {
+          const {value,done} = await reader.read(); if (done) break;
+          readout.textContent = (readout.textContent + decoder.decode(value,{stream:true})).slice(-12000);
+        }
+        return;
+      }
+      const url = isHue ? '/hue/resource?kind='+encodeURIComponent(resource.value)+(item.value?'&id='+encodeURIComponent(item.value):'') : '/miele/resource?id='+encodeURIComponent(device.id)+'&resource='+encodeURIComponent(resource.value);
+      const result = await api(writing ? '/'+service+'/resource' : url,writing ? {method:'POST',body:JSON.stringify(isHue?{method:method.value,kind:resource.value,...(method.value!=='POST'?{id:item.value}:{}),data,confirmed:true}:{id:device.id,resource:resource.value,data,confirmed:true})} : {});
+      if (!form.isConnected) return;
+      photo.hidden = !result?.image;
+      if (result?.image) { photo.src = result.image; readout.textContent = ''; }
+      else readout.textContent = JSON.stringify(result,null,2);
+      if (isHue && !writing) {
+        records = Array.isArray(result?.data) ? result.data : [];
+        const old = item.value; item.replaceChildren();
+        const all = document.createElement('option'); all.value = ''; all.textContent = 'Todos / nuevo elemento'; item.appendChild(all);
+        for (const r of records) { const o = document.createElement('option'); o.value = r.id; o.textContent = r.metadata?.name || r.id; item.appendChild(o); }
+        item.value = records.some(r=>r.id===old) ? old : '';
+      }
+      if (writing) { done = true; status('Operación aceptada. Comprueba el estado.'); }
+    } catch (e) { if (e.name !== 'AbortError' && e.message !== 'login') {readout.textContent = e.message;status(e.message,true);} }
+    finally {
+      if (stream) {apiStreams.delete(stream);stream=null;}
+      busy = false; run.disabled = resource.disabled = method.disabled = payload.disabled = false; changed();
+      if (writing) {
+        if (isHue) {hueBusy=false;if(done){$('hueManagement').replaceChildren();await loadHue();}}
+        else {mieleBusy=false;if(done)await loadMiele();}
+      }
+    }
+  };
+  form.append(note,hueLabelRow('Sección',resource),item,hueLabelRow('Operación',method),payload,run,photo,readout);
+  return det;
 }
 async function hueDo(path, body) {
   if (hueBusy) return;
@@ -1209,7 +1693,205 @@ let mieleDevices = [], mieleLoading = false, mieleBusy = false, mieleStale = tru
 const mieleIsHob = d => /placa|inducci|hob/i.test([d.type, d.name].filter(Boolean).join(' '));
 const mieleIsDishwasher = d => /lavavajillas|dishwasher|vajilla/i.test([d.type, d.name].filter(Boolean).join(' '));
 const mieleView = v => ['miele', 'placa', 'lavavajillas'].includes(v);
+const MIELE_RUN = [5, 13, 14, 15];
+const MIELE_WAIT = [3, 4, 6, 11];
+const MIELE_ERR = [8, 9, 12];
+const mlFmt = mins => mins >= 60 ? Math.floor(mins / 60) + ' h ' + String(mins % 60).padStart(2, '0') + ' min' : mins + ' min';
+function mlBadge(d) {
+  const b = document.createElement('span'); b.className = 'mlbadge';
+  const raw = d.statusRaw;
+  if (MIELE_RUN.includes(raw)) b.classList.add('run');
+  else if (MIELE_WAIT.includes(raw)) b.classList.add('wait');
+  else if (MIELE_ERR.includes(raw) || d.failure) b.classList.add('err');
+  else b.classList.add('off');
+  b.textContent = d.status;
+  return b;
+}
+function mlKv(label, value) {
+  const k = document.createElement('div'); k.className = 'mlkv';
+  k.innerHTML = '<div class="k"></div><div class="v"></div>';
+  k.querySelector('.k').textContent = label;
+  k.querySelector('.v').textContent = value;
+  return k;
+}
+function mlPicker(options, label, run, current) {
+  const wrap = document.createElement('div'); wrap.className = 'huepair';
+  const sel = document.createElement('select'); sel.disabled = mieleLoading || mieleBusy;
+  sel.setAttribute('aria-label', label);
+  for (const o of options) {
+    const op = document.createElement('option'); op.value = String(o.id); op.textContent = o.name;
+    if (current !== undefined && String(o.id) === String(current)) op.selected = true;
+    sel.appendChild(op);
+  }
+  const b = document.createElement('button'); b.className = 'small'; b.textContent = label; b.disabled = sel.disabled;
+  b.onclick = () => { const o = options.find(x => String(x.id) === sel.value); if (o) run(o); };
+  wrap.append(sel, b);
+  return wrap;
+}
+function mlControls(d, data, box) {
+  box.replaceChildren();
+  let any = false;
+  const add = node => { box.appendChild(node); any = true; };
+  const bar = nodes => { const r = document.createElement('div'); r.className = 'huepair'; for (const n of nodes) r.appendChild(n); return r; };
+  if ((data.actions || []).length) {
+    add(bar((data.actions || []).map(a => {
+      const b = document.createElement('button'); b.className = 'small'; b.textContent = a.label;
+      b.onclick = () => sendMiele(d, a); return b;
+    })));
+  }
+  if ((data.programs || []).length) {
+    const wrap = document.createElement('div'); wrap.className = 'huebody';
+    const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Programa Miele');
+    for (const p of data.programs) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o); }
+    const params = document.createElement('div'); params.className = 'mlctl';
+    const fields = {};
+    const update = () => {
+      params.replaceChildren();
+      const p = data.programs.find(p => String(p.id) === sel.value);
+      for (const k of ['temperature', 'duration']) {
+        delete fields[k];
+        if (!p[k]) continue;
+        const inp = document.createElement('input'); inp.type = 'number'; inp.min = p[k].min; inp.max = p[k].max; inp.step = p[k].step || 1; inp.required = p[k].mandatory;
+        inp.placeholder = p[k].min + ' a ' + p[k].max; fields[k] = inp;
+        params.appendChild(hueLabelRow((k === 'temperature' ? 'Temperatura del programa (°C)' : 'Duración del programa (min)') + (p[k].mandatory ? ' · obligatoria' : ' · opcional'), inp));
+      }
+    };
+    sel.onchange = update; update();
+    const go = document.createElement('button'); go.className = 'small'; go.textContent = 'Seleccionar e iniciar';
+    go.onclick = () => {
+      const p = data.programs.find(p => String(p.id) === sel.value);
+      const order = { key: 'program', label: 'Seleccionar e iniciar «' + p.name + '»', programId: p.id };
+      for (const k of ['temperature', 'duration']) {
+        const inp = fields[k]; if (!inp) continue;
+        if (!inp.value.trim() && !p[k].mandatory) continue;
+        if (!inp.value.trim() || !inp.checkValidity()) return status('Revisa la temperatura y la duración del programa', true);
+        order[k] = Number(inp.value);
+      }
+      sendMiele(d, order);
+    };
+    wrap.append(sel, params, go); add(hueLabelRow('Programa', wrap));
+  }
+  for (const t of data.temperatures || []) {
+    const zones = data.temperatures.length > 1;
+    const wrap = document.createElement('div'); wrap.className = 'huepair';
+    const inp = document.createElement('input'); inp.type = 'number'; inp.min = t.min; inp.max = t.max; inp.step = 1;
+    inp.placeholder = t.min + ' a ' + t.max; inp.style.width = '6em';
+    inp.setAttribute('aria-label', 'Temperatura' + (zones ? ' de la zona ' + t.zone : ''));
+    const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Aplicar';
+    b.onclick = () => {
+      const v = Number(inp.value);
+      if (!inp.value.trim() || !Number.isInteger(v) || v < t.min || v > t.max) return status('Elige una temperatura entre ' + t.min + ' y ' + t.max + ' °C', true);
+      sendMiele(d, { key: 'temperature', label: 'Ajustar temperatura' + (zones ? ' de la zona ' + t.zone : '') + ' a ' + v + ' °C', zone: t.zone, value: v });
+    };
+    wrap.append(inp, b);
+    add(hueLabelRow('Temperatura objetivo' + (zones ? ' · zona ' + t.zone : '') + ' (' + t.min + ' a ' + t.max + ' °C)', wrap));
+  }
+  if ((data.ventilation || []).length) {
+    const names = { 0: 'Apagada', 1: 'Nivel 1', 2: 'Nivel 2', 3: 'Nivel 3', 4: 'Nivel 4 (intensivo)' };
+    add(hueLabelRow('Ventilación', mlPicker(data.ventilation.map(v => ({ id: v, name: names[v] || 'Nivel ' + v })), 'Aplicar',
+      o => sendMiele(d, { key: 'ventilation', label: 'Poner la ventilación en ' + o.name.toLowerCase(), step: Number(o.id) }))));
+  }
+  if ((data.runOnTime || []).length) {
+    add(hueLabelRow('Seguir funcionando tras apagar', mlPicker(data.runOnTime.map(v => ({ id: v, name: v + ' min' })), 'Aplicar',
+      o => sendMiele(d, { key: 'runOnTime', label: 'Seguir funcionando ' + o.name, value: Number(o.id) }))));
+  }
+  if ((data.modes || []).length) {
+    add(hueLabelRow('Modo', mlPicker(data.modes, 'Aplicar',
+      o => sendMiele(d, { key: 'mode', label: o.name, value: Number(o.id) }))));
+  }
+  if ((data.colors || []).length) {
+    add(hueLabelRow('Color', mlPicker(data.colors, 'Aplicar',
+      o => sendMiele(d, { key: 'color', label: 'Poner el color ' + o.name.toLowerCase(), value: String(o.id) }))));
+  }
+  if (data.startTime) {
+    const wrap = document.createElement('div'); wrap.className = 'huepair';
+    const h = document.createElement('input'); h.type = 'number'; h.min = 0; h.max = 23; h.placeholder = 'h'; h.style.width = '4em'; h.setAttribute('aria-label', 'Horas de espera');
+    const m = document.createElement('input'); m.type = 'number'; m.min = 0; m.max = 59; m.placeholder = 'min'; m.style.width = '4.5em'; m.setAttribute('aria-label', 'Minutos de espera');
+    const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Programar';
+    b.onclick = () => {
+      const hh = Number(h.value), mm = Number(m.value);
+      if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59 || hh + mm === 0) return status('Pon las horas (0-23) y los minutos (0-59) de espera', true);
+      sendMiele(d, { key: 'startTime', label: 'Retrasar el inicio ' + hh + ' h ' + mm + ' min', hours: hh, minutes: mm });
+    };
+    wrap.append(h, m, b);
+    add(hueLabelRow('Inicio diferido', wrap));
+  }
+  if (data.deviceName) {
+    const wrap = document.createElement('div'); wrap.className = 'huepair';
+    const inp = document.createElement('input'); inp.type = 'text'; inp.maxLength = 60; inp.value = d.name; inp.setAttribute('aria-label', 'Nombre del aparato');
+    const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Renombrar';
+    b.onclick = () => {
+      const v = inp.value.trim();
+      if (!v) return status('Escribe un nombre para el aparato', true);
+      sendMiele(d, { key: 'deviceName', label: 'Renombrar a «' + v + '»', value: v });
+    };
+    wrap.append(inp, b);
+    add(hueLabelRow('Nombre en Miele', wrap));
+  }
+  if (!any) box.textContent = 'No hay controles disponibles ahora para este aparato.';
+}
+function mieleCard(d) {
+  const card = document.createElement('div'); card.className = 'mldev';
+  const head = document.createElement('div'); head.className = 'mlhead';
+  const left = document.createElement('div');
+  const name = document.createElement('div'); name.className = 'mlname'; name.textContent = d.name;
+  const model = document.createElement('div'); model.className = 'mlmodel'; model.textContent = [d.type, d.model].filter(Boolean).join(' · ');
+  left.append(name, model);
+  head.append(left, mlBadge(d));
+  card.appendChild(head);
+  if (d.program) { const p = document.createElement('div'); p.className = 'mlprog'; p.textContent = d.program; card.appendChild(p); }
+  if (d.phase) { const p = document.createElement('div'); p.className = 'mlphase'; p.textContent = d.phase; card.appendChild(p); }
+  if (d.remaining !== null && d.remaining !== undefined) {
+    const big = document.createElement('div'); big.className = 'mlbig'; big.textContent = mlFmt(d.remaining); card.appendChild(big);
+    const total = (d.elapsed || 0) + d.remaining;
+    if (total > 0) {
+      const w = document.createElement('div'); w.className = 'mlbarw';
+      const b = document.createElement('div'); b.className = 'mlbar'; b.style.width = Math.round((d.elapsed || 0) / total * 100) + '%';
+      w.appendChild(b); card.appendChild(w);
+      const t = document.createElement('div'); t.className = 'mltime';
+      const a = document.createElement('span'); a.textContent = d.elapsed ? 'Lleva ' + mlFmt(d.elapsed) : 'Sin empezar';
+      const z = document.createElement('span'); z.textContent = 'Quedan ' + mlFmt(d.remaining);
+      t.append(a, z); card.appendChild(t);
+    }
+  }
+  if (d.startIn) { const s = document.createElement('div'); s.className = 'mlphase'; s.textContent = 'Empieza en ' + mlFmt(d.startIn); card.appendChild(s); }
+  const unit = u => u === 'Celsius' ? ' °C' : u === 'Fahrenheit' ? ' °F' : u ? ' ' + u : '';
+  const cells = [];
+  for (const t of d.temperatures || []) cells.push(mlKv('Temperatura', t.value.toLocaleString('es-ES') + unit(t.unit)));
+  for (const t of d.targets || []) cells.push(mlKv('Objetivo' + (t.zone !== null && (d.targets || []).length > 1 ? ' zona ' + t.zone : ''), t.value.toLocaleString('es-ES') + unit(t.unit)));
+  for (const e of d.extras || []) cells.push(mlKv('Detalle', e));
+  if (cells.length) {
+    const g = document.createElement('div'); g.className = 'mlgrid';
+    for (const c of cells) g.appendChild(c);
+    card.appendChild(g);
+  }
+  const warn = d.door ? 'Puerta abierta' : d.failure ? 'Miele indica una avería. Revisa el aparato.' : d.info ? 'El aparato indica un aviso. Revísalo en Miele.' : '';
+  if (warn) { const a = document.createElement('div'); a.className = d.failure || d.door ? 'alog shalarm' : 'alog note'; a.textContent = warn; card.appendChild(a); }
+  const remoteTxt = d.remote && (d.remote.full === false || d.remote.mobileStart === false) ? 'MobileStart desactivado en el aparato: actívalo para poder controlarlo.'
+    : d.remote && d.remote.smartGrid ? 'SmartGrid activo: la red eléctrica gestiona este aparato.' : '';
+  if (remoteTxt) { const r = document.createElement('div'); r.className = 'alog note'; r.textContent = remoteTxt; card.appendChild(r); }
+  const controls = document.createElement('div'); controls.className = 'mlctl';
+  const button = document.createElement('button'); button.className = 'small'; button.textContent = 'Ver controles';
+  button.disabled = mieleLoading || mieleBusy || mieleStale;
+  button.onclick = async () => {
+    button.disabled = true; button.textContent = 'Consultando controles…';
+    try {
+      const data = await api('/miele/actions?id=' + encodeURIComponent(d.id));
+      if (!controls.isConnected || mieleLoading || mieleBusy || mieleStale) return;
+      mlControls(d, data, controls);
+    } catch (e) {
+      if (e.message !== 'login' && controls.isConnected) {
+        button.textContent = 'Reintentar consulta'; button.disabled = false;
+        status('No se pudieron consultar los controles: ' + e.message, true);
+      }
+    }
+  };
+  controls.appendChild(button); card.appendChild(controls);
+  card.appendChild(apiWorkbench('miele', d));
+  return card;
+}
 function renderMiele() {
+  for (const c of apiStreams) c.abort();
   const box = $('mlDevices'); box.replaceChildren();
   const plBox = $('plDevices'); plBox.replaceChildren();
   const dwBox = $('dwDevices'); dwBox.replaceChildren();
@@ -1218,69 +1900,7 @@ function renderMiele() {
   $('mlConnect').disabled = busy;
   if (mieleView(view)) $('refresh').disabled = busy;
   for (const d of mieleDevices) {
-    const card = document.createElement('div'); card.className = 'sndev';
-    const title = document.createElement('h3'); title.textContent = d.name;
-    const state = document.createElement('div'); state.textContent = d.status;
-    const model = document.createElement('div'); model.className = 'note'; model.textContent = [d.type, d.model].filter(Boolean).join(' · ');
-    const fmt = mins => Math.floor(mins / 60) + ' h ' + mins % 60 + ' min';
-    const program = document.createElement('div'); program.textContent = [d.program, d.phase, d.startIn ? 'Empieza en ' + fmt(d.startIn) : '', d.remaining !== null ? 'Restante: ' + fmt(d.remaining) : '', d.elapsed ? 'Transcurrido: ' + fmt(d.elapsed) : '', ...(d.extras || [])].filter(Boolean).join(' · ');
-    const temperatures = document.createElement('div');
-    const unit = u => u === 'Celsius' ? ' °C' : u === 'Fahrenheit' ? ' °F' : u ? ' ' + u : '';
-    const parts = (d.temperatures || []).map(t => t.value.toLocaleString('es-ES') + unit(t.unit));
-    const goals = (d.targets || []).map(t => t.value.toLocaleString('es-ES') + unit(t.unit) + ((d.targets || []).length > 1 && t.zone !== null ? ' (zona ' + t.zone + ')' : ''));
-    temperatures.textContent = parts.join(' · ') + (goals.length ? (parts.length ? ' · ' : '') + 'Objetivo: ' + goals.join(' · ') : '');
-    const alert = document.createElement('div'); alert.className = d.door || d.failure ? 'alog shalarm' : 'note'; alert.textContent = d.door ? 'Puerta abierta' : d.failure ? 'Miele indica una avería. Revisa el aparato.' : d.info ? 'El aparato indica un aviso. Revísalo en Miele.' : '';
-    const remote = document.createElement('div'); remote.className = 'note';
-    remote.textContent = d.remote && (d.remote.full === false || d.remote.mobileStart === false) ? 'MobileStart desactivado en el aparato: actívalo para poder controlarlo.' : d.remote && d.remote.smartGrid ? 'SmartGrid activo: la red eléctrica gestiona este aparato.' : '';
-    const controls = document.createElement('div'); controls.className = 'bar'; controls.style.flexWrap = 'wrap';
-    const button = document.createElement('button'); button.className = 'small'; button.textContent = 'Ver controles'; button.disabled = busy || mieleStale;
-    button.onclick = async () => {
-      button.disabled = true; button.textContent = 'Consultando controles…';
-      try {
-        const data = await api('/miele/actions?id=' + encodeURIComponent(d.id));
-        if (!controls.isConnected || mieleLoading || mieleBusy || mieleStale) return;
-        controls.replaceChildren();
-        let any = false;
-        for (const action of data.actions || []) {
-          const b = document.createElement('button'); b.className = 'small'; b.textContent = action.label;
-          b.onclick = () => sendMiele(d, action); controls.appendChild(b); any = true;
-        }
-        if (Array.isArray(data.programs) && data.programs.length) {
-          const sel = document.createElement('select');
-          for (const p of data.programs) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o); }
-          const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Cambiar programa';
-          b.onclick = () => { const p = data.programs.find(x => String(x.id) === sel.value); if (p) sendMiele(d, { key: 'program', label: 'Cambiar programa a «' + p.name + '»', programId: p.id }); };
-          controls.append(sel, b); any = true;
-        }
-        for (const t of data.temperatures || []) {
-          const zones = data.temperatures.length > 1;
-          const inp = document.createElement('input'); inp.type = 'number'; inp.min = t.min; inp.max = t.max; inp.step = 1; inp.placeholder = t.min + ' a ' + t.max; inp.setAttribute('aria-label', 'Temperatura' + (zones ? ' zona ' + t.zone : '')); inp.style.width = '5.5em';
-          const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Temperatura °C' + (zones ? ' zona ' + t.zone : '');
-          b.onclick = () => { const v = Number(inp.value); if (!Number.isFinite(v) || v < t.min || v > t.max) return status('Elige una temperatura entre ' + t.min + ' y ' + t.max + ' °C', true); sendMiele(d, { key: 'temperature', label: 'Ajustar temperatura' + (zones ? ' de la zona ' + t.zone : '') + ' a ' + v + ' °C', zone: t.zone, value: v }); };
-          controls.append(inp, b); any = true;
-        }
-        if (Array.isArray(data.ventilation) && data.ventilation.length) {
-          const names = { 0: 'apagada', 1: 'nivel 1', 2: 'nivel 2', 3: 'nivel 3', 4: 'nivel 4 (intensivo)' };
-          const sel = document.createElement('select');
-          for (const v of data.ventilation) { const o = document.createElement('option'); o.value = v; o.textContent = names[v] || 'nivel ' + v; sel.appendChild(o); }
-          const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Ventilación';
-          b.onclick = () => { const v = Number(sel.value); sendMiele(d, { key: 'ventilation', label: 'Poner la ventilación en ' + (names[v] || 'nivel ' + v), step: v }); };
-          controls.append(sel, b); any = true;
-        }
-        if (data.startTime) {
-          const h = document.createElement('input'); h.type = 'number'; h.min = 0; h.max = 23; h.placeholder = 'h'; h.setAttribute('aria-label', 'Horas de espera'); h.style.width = '3.5em';
-          const m = document.createElement('input'); m.type = 'number'; m.min = 0; m.max = 59; m.placeholder = 'min'; m.setAttribute('aria-label', 'Minutos de espera'); m.style.width = '4em';
-          const b = document.createElement('button'); b.className = 'small'; b.textContent = 'Inicio diferido';
-          b.onclick = () => { const hh = Number(h.value), mm = Number(m.value); if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59 || hh + mm === 0) return status('Pon las horas (0-23) y los minutos (0-59) de espera', true); sendMiele(d, { key: 'startTime', label: 'Retrasar el inicio ' + hh + ' h ' + mm + ' min', hours: hh, minutes: mm }); };
-          controls.append(h, m, b); any = true;
-        }
-        if (!any) controls.textContent = 'No hay controles disponibles ahora para este aparato.';
-      } catch (e) {
-        if (e.message !== 'login' && controls.isConnected) { button.textContent = 'Reintentar consulta'; status('No se pudieron consultar los controles: ' + e.message, true); button.disabled = false; }
-      }
-    };
-    controls.appendChild(button); card.append(title, model, state, program, temperatures, alert, remote, controls);
-    (mieleIsHob(d) ? plBox : mieleIsDishwasher(d) ? dwBox : box).appendChild(card);
+    (mieleIsHob(d) ? plBox : mieleIsDishwasher(d) ? dwBox : box).appendChild(mieleCard(d));
   }
   if (mieleDevices.length && !plBox.childElementCount) plBox.innerHTML = '<div class="alog note">No se encontró la placa entre tus aparatos Miele.</div>';
   if (mieleDevices.length && !dwBox.childElementCount) dwBox.innerHTML = '<div class="alog note">No se encontró el lavavajillas entre tus aparatos Miele.</div>';
@@ -1309,7 +1929,7 @@ async function sendMiele(device, action) {
   let message = '', failed = false;
   try {
     const order = { id: device.id, action: action.key, confirmed: true };
-    for (const k of ['programId', 'zone', 'value', 'step', 'hours', 'minutes']) if (action[k] !== undefined) order[k] = action[k];
+    for (const k of ['programId', 'zone', 'value', 'step', 'hours', 'minutes', 'temperature', 'duration']) if (action[k] !== undefined) order[k] = action[k];
     await api('/miele/action', { method: 'POST', body: JSON.stringify(order) });
     message = 'Orden aceptada por Miele. Comprueba el estado del aparato.';
   } catch (e) {
@@ -1721,11 +2341,11 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('online', refreshVisible);
 setInterval(() => { if (view === 'heating' && !document.hidden && creds() && !Object.keys(timers).length) refresh(); }, 60000);
 setInterval(() => { if ((view === 'shelly' || view === 'lights') && !document.hidden && session() && !$('shSensors').querySelector('form')) loadShelly(true); }, 60000);
-setInterval(() => { if (view === 'lights' && !document.hidden && session() && !hueBusy) loadHue(); }, 60000);
+setInterval(() => { if (view === 'lights' && !document.hidden && session() && !hueBusy && !$('hueBox').querySelector('details[open]') && !$('hueBox').contains(document.activeElement)) loadHue(); }, 60000);
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
-setInterval(() => { if (mieleView(view) && !document.hidden && session()) loadMiele(); }, 60000);
+setInterval(() => { if (mieleView(view) && !document.hidden && session() && !$('v_' + view).querySelector('details[open]') && !$('v_' + view).contains(document.activeElement)) loadMiele(); }, 60000);
 creds() && session() ? showMain() : showLogin();
 checkAppVersion();
 faceIdAvailable().then(ok => { $('faceid').hidden = !ok; });

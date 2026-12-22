@@ -524,11 +524,36 @@ async function mieleRequest(env, path, body) {
   if (r.status === 429) throw new Error('Miele limita las consultas. Espera antes de actualizar.');
   if (!r.ok) throw new Error('Miele no confirmó la petición (' + r.status + '). Comprueba el aparato antes de repetir una orden.');
   if (r.status === 204) return null;
+  if ((r.headers.get('content-type') || '').startsWith('image/')) {
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (bytes.length > 8 * 1024 * 1024) throw new Error('La imagen de Miele es demasiado grande');
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return { image: 'data:' + r.headers.get('content-type').split(';')[0] + ';base64,' + btoa(binary) };
+  }
   const text = await r.text();
   return text ? JSON.parse(text) : null;
 }
+const MIELE_MODES = { 0: 'Modo normal', 1: 'Modo sabbat' };
+const MIELE_COLORS = { white: 'Blanco', brown: 'Marrón', red: 'Rojo', yellow: 'Amarillo', green: 'Verde', blue: 'Azul', purple: 'Morado', pink: 'Rosa', orange: 'Naranja', lightblue: 'Azul claro', turquoise: 'Turquesa', ice: 'Hielo' };
 function mieleAllowed(available) {
   return MIELE_ACTIONS.filter(a => a.value === true ? available?.[a.field] === true : Array.isArray(available?.[a.field]) && available[a.field].includes(a.value));
+}
+async function mielePrograms(env, id, available) {
+  const progs = await mieleRequest(env, '/devices/' + encodeURIComponent(id) + '/programs');
+  return (Array.isArray(progs) ? progs : []).filter(p => p && Number.isInteger(p.programId) && available.programId.includes(p.programId)).map(p => {
+    const name = typeof p.program === 'string' ? p.program : p.program?.value_localized;
+    const out = { id: p.programId, name: typeof name === 'string' && name ? name.slice(0, 60) : 'Programa ' + p.programId };
+    const params = p.parameters || {};
+    if (params.temperature && Number.isFinite(params.temperature.min) && Number.isFinite(params.temperature.max)) {
+      out.temperature = { min: params.temperature.min, max: params.temperature.max, step: Number.isFinite(params.temperature.step) && params.temperature.step > 0 ? params.temperature.step : 1, mandatory: params.temperature.mandatory === true };
+    }
+    const minutes = a => Array.isArray(a) && a.length === 2 && a.every(Number.isInteger) && a[0] >= 0 && a[1] >= 0 && a[1] < 60 ? a[0] * 60 + a[1] : null;
+    if (params.duration && minutes(params.duration.min) !== null && minutes(params.duration.max) !== null) {
+      out.duration = { min: minutes(params.duration.min), max: minutes(params.duration.max), mandatory: params.duration.mandatory === true };
+    }
+    return out;
+  });
 }
 function mieleDevice(id, d) {
   const ident = d.ident || {}, state = d.state || {};
@@ -696,7 +721,9 @@ async function hueRequest(env, method, path, body) {
   if (r.status === 429) throw new Error('Hue limita las peticiones. Espera un momento.');
   if (!r.ok) throw new Error('Hue no confirmó la orden (' + r.status + ')');
   const text = await r.text();
-  return text ? JSON.parse(text) : null;
+  const data = text ? JSON.parse(text) : null;
+  if (Array.isArray(data?.errors) && data.errors.length) throw new Error(data.errors.map(e => typeof e?.description === 'string' ? e.description : 'Hue rechazó la operación').join('; ').slice(0, 400));
+  return data;
 }
 async function hueUser(env) {
   const kv = mieleKV(env), saved = JSON.parse(await kv.get('hue_user') || 'null');
@@ -736,53 +763,210 @@ async function hueOAuth(req, env) {
     return new Response(null, { status: 303, headers: { location: HUE_APP, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
   } catch (e) { return fail(e && e.message ? e.message : String(e)); }
 }
-function hueLightInfo(l) {
-  const txt = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+const hueTxt = (v, n = 60) => typeof v === 'string' ? v.slice(0, n) : '';
+const hueNames = v => Array.isArray(v) ? v.filter(e => typeof e === 'string' && /^[a-z_]{2,30}$/.test(e)).slice(0, 24) : [];
+function hueLightInfo(l, ctx = {}) {
+  const owner = typeof l.owner?.rid === 'string' ? l.owner.rid : '';
+  const dev = ctx.devices ? ctx.devices[owner] : null;
   return {
-    id: txt(l.id, 64),
-    name: txt(l.metadata?.name, 60) || 'Luz',
+    id: hueTxt(l.id, 64), owner,
+    name: hueTxt(l.metadata?.name) || (dev && dev.name) || 'Luz',
+    archetype: hueTxt(l.metadata?.archetype, 40) || (dev ? dev.archetype : ''),
+    product: dev ? dev.product : '',
+    reachable: ctx.reach && owner in ctx.reach ? ctx.reach[owner] : null,
     on: l.on?.on === true,
     brightness: l.dimming && Number.isFinite(l.dimming.brightness) ? Math.round(l.dimming.brightness) : null,
+    minBrightness: Number.isFinite(l.dimming?.min_dim_level) ? Math.max(1, Math.round(l.dimming.min_dim_level)) : 1,
     color: l.color?.xy && Number.isFinite(l.color.xy.x) && Number.isFinite(l.color.xy.y) ? { x: l.color.xy.x, y: l.color.xy.y } : null,
     ct: l.color_temperature ? {
       mirek: l.color_temperature.mirek_valid === true && Number.isFinite(l.color_temperature.mirek) ? l.color_temperature.mirek : null,
       min: Number.isFinite(l.color_temperature.mirek_schema?.mirek_minimum) ? l.color_temperature.mirek_schema.mirek_minimum : 153,
       max: Number.isFinite(l.color_temperature.mirek_schema?.mirek_maximum) ? l.color_temperature.mirek_schema.mirek_maximum : 500
     } : null,
-    effects: Array.isArray(l.effects?.effect_values) ? l.effects.effect_values.filter(e => typeof e === 'string' && /^[a-z_]{2,20}$/.test(e)).slice(0, 10) : [],
-    effect: typeof l.effects?.status === 'string' && l.effects.status !== 'no_effect' ? l.effects.status.slice(0, 20) : null
+    effects: hueNames(l.effects?.effect_values).filter(e => e !== 'no_effect'),
+    effect: typeof l.effects?.status === 'string' && l.effects.status !== 'no_effect' ? l.effects.status.slice(0, 20) : null,
+    timedEffects: hueNames(l.timed_effects?.effect_values).filter(e => e !== 'no_effect'),
+    timedEffect: typeof l.timed_effects?.status === 'string' && l.timed_effects.status !== 'no_effect' ? l.timed_effects.status.slice(0, 20) : null,
+    dynamics: l.dynamics ? { speed: Number.isFinite(l.dynamics.speed) ? l.dynamics.speed : null, status: hueTxt(l.dynamics.status, 20) } : null,
+    gradient: l.gradient ? { points: Array.isArray(l.gradient.points) ? l.gradient.points.length : 0, max: Number.isFinite(l.gradient.points_capable) ? l.gradient.points_capable : 0, modes: hueNames(l.gradient.mode_values), colors: (Array.isArray(l.gradient.points) ? l.gradient.points : []).map(p => p?.color?.xy).filter(xy => xy && Number.isFinite(xy.x) && Number.isFinite(xy.y)) } : null,
+    effectsV2: hueNames(l.effects_v2?.action?.effect_values),
+    powerup: hueTxt(l.powerup?.preset, 20) || null,
+    mode: hueTxt(l.mode, 20)
   };
 }
 async function hueState(env) {
   let configured = true;
   try { hueConfig(env); } catch { configured = false; }
   if (!configured || !await mieleKV(env).get('hue_token')) return { configured, connected: false, checkedAt: new Date().toISOString() };
-  const base = '/clip/v2/resource';
-  const [lights, rooms, grouped, scenes] = await Promise.all([
-    hueRequest(env, 'GET', base + '/light'),
-    hueRequest(env, 'GET', base + '/room').catch(() => ({ data: [] })),
-    hueRequest(env, 'GET', base + '/grouped_light').catch(() => ({ data: [] })),
-    hueRequest(env, 'GET', base + '/scene').catch(() => ({ data: [] }))
-  ]);
+  // One request returns every resource of the bridge, so the cloud is queried once instead of a dozen times.
+  const all = await hueRequest(env, 'GET', '/clip/v2/resource');
+  const by = {};
+  for (const r of all?.data || []) if (r && typeof r.type === 'string' && typeof r.id === 'string') (by[r.type] = by[r.type] || []).push(r);
+  const list = t => by[t] || [];
+  const devices = {};
+  for (const d of list('device')) devices[d.id] = { name: hueTxt(d.metadata?.name), product: hueTxt(d.product_data?.product_name, 40), archetype: hueTxt(d.metadata?.archetype, 40) };
+  const reach = {};
+  for (const z of list('zigbee_connectivity')) if (typeof z.owner?.rid === 'string') reach[z.owner.rid] = z.status === 'connected';
+  const battery = {};
+  for (const p of list('device_power')) if (typeof p.owner?.rid === 'string') battery[p.owner.rid] = { level: Number.isFinite(p.power_state?.battery_level) ? p.power_state.battery_level : null, state: hueTxt(p.power_state?.battery_state, 20) };
+  const lightList = list('light').map(l => hueLightInfo(l, { devices, reach })).filter(l => l.id).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const lightsOfDevice = {};
+  for (const l of lightList) if (l.owner) (lightsOfDevice[l.owner] = lightsOfDevice[l.owner] || []).push(l.id);
   const glMap = {};
-  for (const g of grouped?.data || []) if (g && typeof g.id === 'string') glMap[g.id] = { on: g.on?.on === true, brightness: g.dimming && Number.isFinite(g.dimming.brightness) ? Math.round(g.dimming.brightness) : null };
-  const roomList = (rooms?.data || []).map(r => {
-    const gl = (Array.isArray(r.services) ? r.services : []).find(s => s && s.rtype === 'grouped_light' && typeof s.rid === 'string');
+  for (const g of list('grouped_light')) glMap[g.id] = {
+    on: g.on?.on === true,
+    brightness: g.dimming && Number.isFinite(g.dimming.brightness) ? Math.round(g.dimming.brightness) : null,
+    effects: hueNames(g.effects?.effect_values).filter(e => e !== 'no_effect')
+  };
+  const asGroup = (r, kind) => {
+    const svc = (Array.isArray(r.services) ? r.services : []).find(s => s && s.rtype === 'grouped_light' && typeof s.rid === 'string');
+    const ids = [];
+    for (const c of Array.isArray(r.children) ? r.children : []) {
+      if (c?.rtype === 'light' && typeof c.rid === 'string') ids.push(c.rid);
+      else if (c?.rtype === 'device' && typeof c.rid === 'string' && lightsOfDevice[c.rid]) ids.push(...lightsOfDevice[c.rid]);
+    }
+    const gl = svc ? glMap[svc.rid] : null;
     return {
-      id: typeof r.id === 'string' ? r.id : '',
-      name: (typeof r.metadata?.name === 'string' ? r.metadata.name : '').slice(0, 60) || 'Habitación',
-      grouped: gl ? gl.rid : null,
-      on: gl && glMap[gl.rid] ? glMap[gl.rid].on : null,
-      brightness: gl && glMap[gl.rid] ? glMap[gl.rid].brightness : null
+      id: r.id, kind, name: hueTxt(r.metadata?.name) || (kind === 'zone' ? 'Zona' : 'Habitación'),
+      archetype: hueTxt(r.metadata?.archetype, 40), grouped: svc ? svc.rid : null,
+      on: gl ? gl.on : null, brightness: gl ? gl.brightness : null, effects: gl ? gl.effects : [],
+      lights: [...new Set(ids)]
     };
-  }).filter(r => r.id);
-  const lightList = (lights?.data || []).map(hueLightInfo).filter(l => l.id).sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  const sceneList = (scenes?.data || []).map(s => ({
-    id: typeof s.id === 'string' ? s.id : '',
-    name: (typeof s.metadata?.name === 'string' ? s.metadata.name : '').slice(0, 60) || 'Escena',
-    group: typeof s.group?.rid === 'string' ? s.group.rid : ''
-  })).filter(s => s.id && s.group);
-  return { configured, connected: true, checkedAt: new Date().toISOString(), rooms: roomList, lights: lightList, scenes: sceneList };
+  };
+  const roomList = [...list('room').map(r => asGroup(r, 'room')), ...list('zone').map(r => asGroup(r, 'zone'))].filter(r => r.id);
+  const home = list('bridge_home')[0];
+  const homeGrouped = home ? (Array.isArray(home.services) ? home.services : []).find(s => s && s.rtype === 'grouped_light' && typeof s.rid === 'string') : null;
+  const sceneList = list('scene').map(s => ({
+    id: s.id, name: hueTxt(s.metadata?.name) || 'Escena',
+    group: typeof s.group?.rid === 'string' ? s.group.rid : '',
+    active: hueTxt(s.status?.active, 20) === 'inactive' ? null : hueTxt(s.status?.active, 20) || null,
+    speed: Number.isFinite(s.speed) ? s.speed : null,
+    autoDynamic: s.auto_dynamic === true,
+    dynamic: Array.isArray(s.palette?.color) && s.palette.color.length > 1
+  })).filter(s => s.group);
+  const smartList = list('smart_scene').map(s => ({
+    id: s.id, name: hueTxt(s.metadata?.name) || 'Escena natural',
+    group: typeof s.group?.rid === 'string' ? s.group.rid : '',
+    active: s.state === 'active'
+  })).filter(s => s.group);
+  const sensorName = o => (typeof o?.rid === 'string' && devices[o.rid] ? devices[o.rid].name : '') || 'Sensor';
+  const sensorBattery = o => (typeof o?.rid === 'string' ? battery[o.rid] : null) || null;
+  const sensorList = [];
+  for (const m of list('motion')) sensorList.push({ id: m.id, kind: 'motion', name: sensorName(m.owner), enabled: m.enabled === true, battery: sensorBattery(m.owner), value: m.motion?.motion_report?.motion === true || m.motion?.motion === true });
+  for (const t of list('temperature')) sensorList.push({ id: t.id, kind: 'temperature', name: sensorName(t.owner), enabled: t.enabled === true, battery: sensorBattery(t.owner), value: Number.isFinite(t.temperature?.temperature_report?.temperature) ? t.temperature.temperature_report.temperature : (Number.isFinite(t.temperature?.temperature) ? t.temperature.temperature : null) });
+  for (const l of list('light_level')) sensorList.push({ id: l.id, kind: 'light_level', name: sensorName(l.owner), enabled: l.enabled === true, battery: sensorBattery(l.owner), value: Number.isFinite(l.light?.light_level_report?.light_level) ? l.light.light_level_report.light_level : (Number.isFinite(l.light?.light_level) ? l.light.light_level : null) });
+  for (const c of list('contact')) sensorList.push({ id: c.id, kind: 'contact', name: sensorName(c.owner), enabled: c.enabled === true, battery: sensorBattery(c.owner), value: hueTxt(c.contact_report?.state, 20) === 'contact' });
+  for (const t of list('tamper')) sensorList.push({ id: t.id, kind: 'tamper', name: sensorName(t.owner), enabled: true, battery: sensorBattery(t.owner), value: Array.isArray(t.tamper_reports) && t.tamper_reports.some(r => hueTxt(r?.state, 20) === 'tampered') });
+  const autoList = list('behavior_instance').map(b => ({
+    id: b.id, name: hueTxt(b.metadata?.name) || 'Automatización',
+    enabled: b.enabled === true, status: hueTxt(b.status, 20)
+  }));
+  const deviceList = Object.entries(devices).map(([id, d]) => ({ id, name: d.name || d.product || 'Aparato', product: d.product, reachable: id in reach ? reach[id] : null, battery: battery[id] || null }))
+    .filter(d => lightsOfDevice[d.id] || d.battery || d.id in reach).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  return {
+    configured, connected: true, checkedAt: new Date().toISOString(),
+    all: homeGrouped ? homeGrouped.rid : null,
+    allState: homeGrouped ? glMap[homeGrouped.rid] || null : null,
+    rooms: roomList, lights: lightList, scenes: sceneList, smartScenes: smartList,
+    sensors: sensorList, automations: autoList, devices: deviceList, resourceTypes: Object.keys(by).sort()
+  };
+}
+const HUE_SIGNALS = ['no_signal', 'on_off', 'on_off_color', 'alternating'];
+const HUE_POWERUP = ['safety', 'powerfail', 'last_on_state', 'custom'];
+function hueChange(body, kind) {
+  const change = {};
+  const num = v => Math.round(Number(v));
+  const bad = m => { throw new Error(m); };
+  if (typeof body.on === 'boolean') change.on = { on: body.on };
+  if (body.brightness !== undefined) {
+    const b = num(body.brightness);
+    if (!Number.isFinite(b) || b < 1 || b > 100) bad('el brillo va de 1 a 100');
+    change.dimming = { brightness: b };
+  }
+  if (body.brightnessDelta !== undefined) {
+    const d = num(body.brightnessDelta);
+    if (!Number.isFinite(d) || d === 0 || Math.abs(d) > 100) bad('el cambio de brillo va de -100 a 100');
+    change.dimming_delta = { action: d > 0 ? 'up' : 'down', brightness_delta: Math.abs(d) };
+  }
+  if (body.mirek !== undefined) {
+    const m = num(body.mirek);
+    if (!Number.isFinite(m) || m < 100 || m > 1000) bad('tono de blanco no válido');
+    change.color_temperature = { mirek: m };
+  }
+  if (body.mirekDelta !== undefined) {
+    const d = num(body.mirekDelta);
+    if (!Number.isFinite(d) || d === 0 || Math.abs(d) > 900) bad('cambio de blanco no válido');
+    change.color_temperature_delta = { action: d > 0 ? 'up' : 'down', mirek_delta: Math.abs(d) };
+  }
+  if (body.hex !== undefined) change.color = { xy: hueHexXy(body.hex) };
+  if (body.name !== undefined) {
+    if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 60) bad('nombre no válido');
+    change.metadata = { name: body.name.trim() };
+  }
+  if (body.gradient !== undefined) {
+    if (kind !== 'light' || !body.gradient || !Array.isArray(body.gradient.colors) || !body.gradient.colors.length || body.gradient.colors.length > 15) bad('el degradado necesita entre 1 y 15 colores');
+    change.gradient = { points: body.gradient.colors.map(hex => ({ color: { xy: hueHexXy(hex) } })) };
+    if (body.gradient.mode !== undefined) {
+      if (!['interpolated_palette', 'interpolated_palette_mirrored', 'random_pixelated'].includes(body.gradient.mode)) bad('modo de degradado no válido');
+      change.gradient.mode = body.gradient.mode;
+    }
+  }
+  if (body.effectV2 !== undefined) {
+    const e = body.effectV2;
+    if (kind !== 'light' || !e || typeof e.effect !== 'string' || !/^[a-z_]{2,30}$/.test(e.effect)) bad('efecto avanzado no válido');
+    const parameters = {};
+    if (e.hex !== undefined) parameters.color = { xy: hueHexXy(e.hex) };
+    if (e.mirek !== undefined) {
+      if (!Number.isInteger(e.mirek) || e.mirek < 100 || e.mirek > 1000) bad('blanco del efecto no válido');
+      parameters.color_temperature = { mirek: e.mirek };
+    }
+    if (e.speed !== undefined) {
+      if (!Number.isFinite(e.speed) || e.speed < 0 || e.speed > 1) bad('velocidad del efecto no válida');
+      parameters.speed = e.speed;
+    }
+    change.effects_v2 = { action: { effect: e.effect, ...(Object.keys(parameters).length ? { parameters } : {}) } };
+  }
+  if (body.effect !== undefined) {
+    if (typeof body.effect !== 'string' || !/^(no_effect|none|[a-z_]{2,30})$/.test(body.effect)) bad('efecto no válido');
+    change.effects = { effect: body.effect === 'none' ? 'no_effect' : body.effect };
+  }
+  if (body.timedEffect !== undefined) {
+    if (typeof body.timedEffect !== 'string' || !/^(no_effect|none|[a-z_]{2,30})$/.test(body.timedEffect)) bad('efecto con duración no válido');
+    const effect = body.timedEffect === 'none' ? 'no_effect' : body.timedEffect;
+    change.timed_effects = { effect };
+    if (body.duration !== undefined) {
+      const d = num(body.duration);
+      if (!Number.isFinite(d) || d < 1000 || d > 21600000) bad('la duración del efecto va de 1 segundo a 6 horas');
+      change.timed_effects.duration = d;
+    }
+  }
+  if (body.dynamics !== undefined) {
+    const d = body.dynamics || {};
+    const dyn = {};
+    if (d.duration !== undefined) {
+      const v = num(d.duration);
+      if (!Number.isFinite(v) || v < 0 || v > 6000000) bad('la transición va de 0 a 100 minutos');
+      dyn.duration = v;
+    }
+    if (d.speed !== undefined) {
+      const v = Number(d.speed);
+      if (!Number.isFinite(v) || v < 0 || v > 1) bad('la velocidad va de 0 a 1');
+      dyn.speed = v;
+    }
+    if (Object.keys(dyn).length) change.dynamics = dyn;
+  }
+  if (body.alert === true) change.alert = { action: 'breathe' };
+  if (body.signal !== undefined) {
+    if (typeof body.signal !== 'string' || !HUE_SIGNALS.includes(body.signal)) bad('señal no válida');
+    const d = body.signalDuration === undefined ? 10000 : num(body.signalDuration);
+    if (!Number.isFinite(d) || d < 1000 || d > 65534000) bad('la duración de la señal va de 1 segundo a 18 horas');
+    change.signaling = { signal: body.signal, duration: d };
+  }
+  if (body.powerup !== undefined && kind === 'light') {
+    if (typeof body.powerup !== 'string' || !HUE_POWERUP.includes(body.powerup)) bad('comportamiento al encender no válido');
+    change.powerup = { preset: body.powerup };
+  }
+  return change;
 }
 function hueHexXy(hex) {
   if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) throw new Error('Color no válido');
@@ -1044,52 +1228,83 @@ export default {
         try { return json(await hueState(env)); }
         catch (e) { return json({ error: e.message }, 502); }
       }
-      if (path === '/hue/light') {
-        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
-        let body; try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
-        if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'datos no válidos' }, 400);
-        if (typeof body.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(body.id)) return json({ error: 'luz no válida' }, 400);
-        const change = {};
-        if (typeof body.on === 'boolean') change.on = { on: body.on };
-        if (body.brightness !== undefined) {
-          const b = Math.round(Number(body.brightness));
-          if (!Number.isFinite(b) || b < 1 || b > 100) return json({ error: 'el brillo va de 1 a 100' }, 400);
-          change.dimming = { brightness: b };
-        }
-        if (body.mirek !== undefined) {
-          const m = Math.round(Number(body.mirek));
-          if (!Number.isFinite(m) || m < 100 || m > 1000) return json({ error: 'tono de blanco no válido' }, 400);
-          change.color_temperature = { mirek: m };
-        }
-        if (body.hex !== undefined) { try { change.color = { xy: hueHexXy(body.hex) }; } catch (e) { return json({ error: e.message }, 400); } }
-        if (body.effect !== undefined) {
-          if (typeof body.effect !== 'string' || !/^(none|[a-z_]{2,20})$/.test(body.effect)) return json({ error: 'efecto no válido' }, 400);
-          change.effects = { effect: body.effect };
-        }
-        if (body.alert === true) change.alert = { action: 'breathe' };
-        if (!Object.keys(change).length) return json({ error: 'nada que cambiar' }, 400);
+      if (path === '/hue/resource') {
+        if (user !== 'antonio') return json({ error: 'Solo Antonio puede gestionar la configuración de Hue.' }, 403);
+        if (!['GET', 'POST'].includes(req.method)) return json({ error: 'método no permitido' }, 405);
+        const q = new URL(req.url).searchParams;
+        const b = req.method === 'POST' ? await req.json().catch(() => null) : { kind: q.get('kind') || '', id: q.get('id') || '', method: 'GET' };
+        if (!b || typeof b.kind !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(b.kind) || (b.id !== undefined && b.id !== '' && (typeof b.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(b.id)))) return json({ error: 'Recurso Hue no válido' }, 400);
+        if (!['GET', 'POST', 'PUT', 'DELETE'].includes(b.method) || (['PUT', 'DELETE'].includes(b.method) && !b.id) || (b.method === 'POST' && b.id)) return json({ error: 'Operación Hue no válida' }, 400);
+        if (b.method !== 'GET' && b.confirmed !== true) return json({ error: 'Confirma la operación de Hue' }, 400);
+        if (['POST', 'PUT'].includes(b.method) && (!b.data || typeof b.data !== 'object' || Array.isArray(b.data) || JSON.stringify(b.data).length > 65536)) return json({ error: 'Datos Hue no válidos' }, 400);
         try {
-          await hueRequest(env, 'PUT', '/clip/v2/resource/light/' + body.id, change);
-          await logAct(env, user, hueLabel(body.label) || 'cambió una luz de Hue');
+          const result = await hueRequest(env, b.method, '/clip/v2/resource/' + b.kind + (b.id ? '/' + b.id : ''), ['POST', 'PUT'].includes(b.method) ? b.data : undefined);
+          if (b.method !== 'GET') await logAct(env, user, 'Hue: ' + b.method + ' ' + b.kind);
+          return json(result || { ok: true });
+        } catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/miele/resource' || path === '/miele/events') {
+        if (!['GET', 'POST'].includes(req.method) || (path === '/miele/events' && req.method !== 'GET')) return json({ error: 'método no permitido' }, 405);
+        const q = new URL(req.url).searchParams;
+        const b = req.method === 'POST' ? await req.json().catch(() => null) : { id: q.get('id'), resource: q.get('resource') };
+        if (!b || typeof b.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.id)) return json({ error: 'Aparato Miele no válido' }, 400);
+        const read = ['device', 'ident', 'state', 'actions', 'programs', 'rooms', 'camera', 'lastUsedPrograms', 'fillingLevels', 'failureDetails'];
+        if (path !== '/miele/events' && !read.includes(b.resource)) return json({ error: 'Consulta Miele no válida' }, 400);
+        try {
+          if (path === '/miele/events') {
+            const r = await fetch('https://api.mcs3.miele.com/v1/devices/' + encodeURIComponent(b.id) + '/events', {
+              headers: { authorization: 'Bearer ' + await mieleToken(env), accept: 'text/event-stream' },
+              redirect: 'manual', signal: AbortSignal.any([req.signal, AbortSignal.timeout(60000)])
+            });
+            if (!r.ok) throw new Error('Miele no permite consultar los eventos (' + r.status + ')');
+            return new Response(r.body, { headers: { ...cors, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+          }
+          const target = '/devices/' + encodeURIComponent(b.id) + (b.resource === 'device' ? '' : '/' + b.resource);
+          if (req.method === 'GET') return json(await mieleRequest(env, target));
+          if (user !== 'antonio') return json({ error: 'Solo Antonio puede usar las órdenes avanzadas.' }, 403);
+          if (b.confirmed !== true || !['actions', 'programs', 'rooms'].includes(b.resource) || !b.data || typeof b.data !== 'object' || Array.isArray(b.data) || !Object.keys(b.data).length || JSON.stringify(b.data).length > 65536) return json({ error: 'Confirma una orden Miele válida' }, 400);
+          await mieleRequest(env, target, b.data);
+          await logAct(env, user, 'Miele: orden avanzada ' + b.resource);
           return json({ ok: true });
         } catch (e) { return json({ error: e.message }, 502); }
       }
-      if (path === '/hue/group') {
+      if (path === '/hue/light' || path === '/hue/group') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
         let body; try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
         if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'datos no válidos' }, 400);
-        if (typeof body.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(body.id)) return json({ error: 'habitación no válida' }, 400);
-        const change = {};
-        if (typeof body.on === 'boolean') change.on = { on: body.on };
-        if (body.brightness !== undefined) {
-          const b = Math.round(Number(body.brightness));
-          if (!Number.isFinite(b) || b < 1 || b > 100) return json({ error: 'el brillo va de 1 a 100' }, 400);
-          change.dimming = { brightness: b };
-        }
+        const isLight = path === '/hue/light';
+        if (typeof body.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(body.id)) return json({ error: isLight ? 'luz no válida' : 'habitación no válida' }, 400);
+        let change;
+        try { change = hueChange(body, isLight ? 'light' : 'group'); } catch (e) { return json({ error: e.message }, 400); }
         if (!Object.keys(change).length) return json({ error: 'nada que cambiar' }, 400);
         try {
-          await hueRequest(env, 'PUT', '/clip/v2/resource/grouped_light/' + body.id, change);
-          await logAct(env, user, hueLabel(body.label) || 'cambió una habitación de Hue');
+          await hueRequest(env, 'PUT', '/clip/v2/resource/' + (isLight ? 'light' : 'grouped_light') + '/' + body.id, change);
+          await logAct(env, user, hueLabel(body.label) || (isLight ? 'cambió una luz de Hue' : 'cambió un grupo de luces de Hue'));
+          return json({ ok: true });
+        } catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/hue/identify' || path === '/hue/sensor' || path === '/hue/automation' || path === '/hue/smartscene') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        let body; try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'datos no válidos' }, 400);
+        if (typeof body.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(body.id)) return json({ error: 'elemento no válido' }, 400);
+        let resource, change, act;
+        if (path === '/hue/identify') {
+          resource = 'device'; change = { identify: { action: 'identify' } }; act = 'hizo parpadear una luz de Hue';
+        } else if (path === '/hue/sensor') {
+          if (typeof body.enabled !== 'boolean') return json({ error: 'datos no válidos' }, 400);
+          if (!['motion', 'temperature', 'light_level', 'contact'].includes(body.kind)) return json({ error: 'sensor no válido' }, 400);
+          resource = body.kind; change = { enabled: body.enabled }; act = (body.enabled ? 'activó' : 'desactivó') + ' un sensor de Hue';
+        } else if (path === '/hue/automation') {
+          if (typeof body.enabled !== 'boolean') return json({ error: 'datos no válidos' }, 400);
+          resource = 'behavior_instance'; change = { enabled: body.enabled }; act = (body.enabled ? 'activó' : 'desactivó') + ' una automatización de Hue';
+        } else {
+          resource = 'smart_scene'; change = { recall: { action: body.on === false ? 'deactivate' : 'activate' } };
+          act = (body.on === false ? 'desactivó' : 'activó') + ' una escena natural de Hue';
+        }
+        try {
+          await hueRequest(env, 'PUT', '/clip/v2/resource/' + resource + '/' + body.id, change);
+          await logAct(env, user, hueLabel(body.label) || act);
           return json({ ok: true });
         } catch (e) { return json({ error: e.message }, 502); }
       }
@@ -1098,12 +1313,36 @@ export default {
         let body; try { body = await req.json(); } catch { return json({ error: 'datos no válidos' }, 400); }
         if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'datos no válidos' }, 400);
         if (typeof body.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(body.id)) return json({ error: 'escena no válida' }, 400);
+        const action = body.action === undefined ? 'active' : body.action;
+        if (!['active', 'dynamic_palette', 'static'].includes(action)) return json({ error: 'forma de activar la escena no válida' }, 400);
+        const recall = { action };
+        if (body.brightness !== undefined) {
+          const b = Math.round(Number(body.brightness));
+          if (!Number.isFinite(b) || b < 1 || b > 100) return json({ error: 'el brillo va de 1 a 100' }, 400);
+          recall.dimming = { brightness: b };
+        }
+        if (body.duration !== undefined) {
+          const d = Math.round(Number(body.duration));
+          if (!Number.isFinite(d) || d < 0 || d > 6000000) return json({ error: 'la transición va de 0 a 100 minutos' }, 400);
+          recall.duration = d;
+        }
+        const settings = {};
+        if (body.speed !== undefined) {
+          const s = Number(body.speed);
+          if (!Number.isFinite(s) || s < 0 || s > 1) return json({ error: 'la velocidad va de 0 a 1' }, 400);
+          settings.speed = s;
+        }
+        if (typeof body.autoDynamic === 'boolean') settings.auto_dynamic = body.autoDynamic;
+        const scenePath = '/clip/v2/resource/scene/' + body.id;
         try {
-          await hueRequest(env, 'PUT', '/clip/v2/resource/scene/' + body.id, { recall: { action: 'active' } });
-          await logAct(env, user, 'activó la escena de Hue «' + (hueLabel(body.name) || body.id.slice(0, 12)) + '»');
+          // Speed and auto_dynamic are stored settings, so they go in their own request before the scene is recalled.
+          if (Object.keys(settings).length) await hueRequest(env, 'PUT', scenePath, settings);
+          if (body.recall !== false) await hueRequest(env, 'PUT', scenePath, { recall });
+          await logAct(env, user, hueLabel(body.label) || ('activó la escena de Hue «' + (hueLabel(body.name) || body.id.slice(0, 12)) + '»'));
           return json({ ok: true });
         } catch (e) { return json({ error: e.message }, 502); }
-      }      if (path === '/miele/actions' || path === '/miele/action') {
+      }
+      if (path === '/miele/actions' || path === '/miele/action') {
         if (req.method !== (path === '/miele/actions' ? 'GET' : 'POST')) return json({ error: 'método no permitido' }, 405);
         let body = null;
         if (path === '/miele/action') {
@@ -1113,7 +1352,7 @@ export default {
         const id = body?.id ?? new URL(req.url).searchParams.get('id');
         if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return json({ error: 'Aparato Miele no válido' }, 400);
         const action = body && MIELE_ACTIONS.find(a => a.key === body.action);
-        const param = body && ['program', 'temperature', 'ventilation', 'startTime'].includes(body.action) ? body.action : null;
+        const param = body && ['program', 'temperature', 'ventilation', 'startTime', 'mode', 'color', 'runOnTime', 'deviceName'].includes(body.action) ? body.action : null;
         if (body && ((!action && !param) || body.confirmed !== true)) return json({ error: 'Confirma una acción Miele válida' }, 400);
         try {
           const devicePath = '/devices/' + encodeURIComponent(id) + '/actions';
@@ -1122,22 +1361,34 @@ export default {
             const out = { actions: mieleAllowed(available).map(({ key, label }) => ({ key, label })) };
             if (Array.isArray(available?.programId) && available.programId.length) {
               try {
-                const progs = await mieleRequest(env, '/devices/' + encodeURIComponent(id) + '/programs');
-                out.programs = (Array.isArray(progs) ? progs : []).filter(p => p && Number.isInteger(p.programId) && available.programId.includes(p.programId) && typeof p.program?.value_localized === 'string' && p.program.value_localized).map(p => ({ id: p.programId, name: p.program.value_localized.slice(0, 60) }));
+                out.programs = await mielePrograms(env, id, available);
               } catch { out.programs = []; }
             }
             if (Array.isArray(available?.targetTemperature)) out.temperatures = available.targetTemperature.filter(t => t && Number.isInteger(t.zone) && Number.isFinite(t.min) && Number.isFinite(t.max) && t.min < t.max).map(t => ({ zone: t.zone, min: t.min, max: t.max }));
             if (Array.isArray(available?.ventilationStep) && available.ventilationStep.length) out.ventilation = available.ventilationStep.filter(v => Number.isInteger(v) && v >= 0 && v <= 10);
             out.startTime = Array.isArray(available?.startTime) && available.startTime.length > 0;
+            if (Array.isArray(available?.modes) && available.modes.length) out.modes = available.modes.filter(m => Number.isInteger(m)).map(m => ({ id: m, name: MIELE_MODES[m] || 'Modo ' + m }));
+            if (Array.isArray(available?.colors) && available.colors.length) out.colors = available.colors.filter(c => typeof c === 'string' && /^[a-z]{2,20}$/.test(c)).slice(0, 20).map(c => ({ id: c, name: MIELE_COLORS[c] || c }));
+            if (Array.isArray(available?.runOnTime) && available.runOnTime.length) out.runOnTime = available.runOnTime.filter(v => Number.isInteger(v) && v >= 0 && v <= 1440).slice(0, 30);
+            out.deviceName = available?.deviceName === true;
             return json(out);
           }
-          let payload, label;
+          let payload, label, writePath = devicePath;
           if (action) {
             if (!mieleAllowed(available).includes(action)) return json({ error: 'Esta acción ya no está disponible. Actualiza el aparato.' }, 409);
             payload = { [action.field]: action.value }; label = action.label;
           } else if (param === 'program') {
             if (!Number.isInteger(body.programId) || !Array.isArray(available?.programId) || !available.programId.includes(body.programId)) return json({ error: 'Ese programa no está disponible ahora. Actualiza el aparato.' }, 409);
-            payload = { programId: body.programId }; label = 'Cambiar programa';
+            const program = (await mielePrograms(env, id, available)).find(p => p.id === body.programId);
+            if (!program) return json({ error: 'Ese programa ya no está disponible.' }, 409);
+            payload = { programId: body.programId }; label = 'Seleccionar e iniciar programa';
+            for (const key of ['temperature', 'duration']) {
+              const spec = program[key], value = body[key];
+              if (value === undefined && !spec?.mandatory) continue;
+              if (!spec || !Number.isFinite(value) || value < spec.min || value > spec.max || (key === 'duration' && !Number.isInteger(value)) || (key === 'temperature' && Math.abs((value - spec.min) / spec.step - Math.round((value - spec.min) / spec.step)) > 1e-6)) return json({ error: 'Revisa la temperatura y la duración del programa.' }, 400);
+              payload[key] = key === 'duration' ? [Math.floor(value / 60), value % 60] : value;
+            }
+            writePath = '/devices/' + encodeURIComponent(id) + '/programs';
           } else if (param === 'temperature') {
             const t = Array.isArray(available?.targetTemperature) ? available.targetTemperature.find(x => x && x.zone === body.zone) : null;
             if (!Number.isInteger(body.zone) || !Number.isFinite(body.value) || !t || body.value < t.min || body.value > t.max) return json({ error: 'Temperatura no disponible o fuera de rango. Actualiza el aparato.' }, 409);
@@ -1145,13 +1396,27 @@ export default {
           } else if (param === 'ventilation') {
             if (!Number.isInteger(body.step) || !Array.isArray(available?.ventilationStep) || !available.ventilationStep.includes(body.step)) return json({ error: 'Ese nivel de ventilación no está disponible ahora.' }, 409);
             payload = { ventilationStep: body.step }; label = 'Ventilación nivel ' + body.step;
+          } else if (param === 'mode') {
+            if (!Number.isInteger(body.value) || !Array.isArray(available?.modes) || !available.modes.includes(body.value)) return json({ error: 'Ese modo no está disponible ahora.' }, 409);
+            payload = { modes: body.value }; label = MIELE_MODES[body.value] || ('Modo ' + body.value);
+          } else if (param === 'color') {
+            if (typeof body.value !== 'string' || !Array.isArray(available?.colors) || !available.colors.includes(body.value)) return json({ error: 'Ese color no está disponible ahora.' }, 409);
+            payload = { colors: body.value }; label = 'Color ' + (MIELE_COLORS[body.value] || body.value);
+          } else if (param === 'runOnTime') {
+            if (!Number.isInteger(body.value) || !Array.isArray(available?.runOnTime) || !available.runOnTime.includes(body.value)) return json({ error: 'Ese tiempo de marcha no está disponible ahora.' }, 409);
+            payload = { runOnTime: body.value }; label = 'Seguir funcionando ' + body.value + ' min';
+          } else if (param === 'deviceName') {
+            const name = typeof body.value === 'string' ? body.value.trim() : '';
+            if (!name || name.length > 60) return json({ error: 'El nombre debe tener entre 1 y 60 caracteres' }, 400);
+            if (available?.deviceName !== true) return json({ error: 'Este aparato no permite cambiar el nombre ahora.' }, 409);
+            payload = { deviceName: name }; label = 'Renombrar a «' + name + '»';
           } else {
             const h = body.hours, m = body.minutes;
             if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59 || h + m === 0) return json({ error: 'Inicio diferido no válido: horas 0-23 y minutos 0-59' }, 400);
             if (!Array.isArray(available?.startTime) || !available.startTime.length) return json({ error: 'El inicio diferido no está disponible ahora.' }, 409);
             payload = { startTime: [h, m] }; label = 'Inicio diferido en ' + h + ' h ' + m + ' min';
           }
-          await mieleRequest(env, devicePath, payload);
+          await mieleRequest(env, writePath, payload);
           await logAct(env, user, 'Miele: ' + label);
           return json({ ok: true });
         } catch (e) {
