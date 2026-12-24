@@ -50,11 +50,12 @@ async function sign(env, user) {
   return btoa(String.fromCharCode(...new Uint8Array(s)));
 }
 
-async function logAct(env, user, action) {
+async function logAct(env, user, action, date) {
   try {
     if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
     const a = JSON.parse(await env.AUDIT.get('log') || '[]');
-    a.push({ ts: new Date().toISOString(), user, action: String(action).slice(0, 140) });
+    const ts = Number.isFinite(Date.parse(date)) ? new Date(date).toISOString() : new Date().toISOString();
+    a.push({ ts, user, action: String(action).slice(0, 140) });
     await env.AUDIT.put('log', JSON.stringify(a.slice(-500)));
   } catch {}
 }
@@ -281,7 +282,7 @@ async function watchRing(env) {
         await env.AUDIT.put('ring_last', ts);
         // Rings older than two minutes (first run, or after an outage) are recorded without alerting.
         if (Date.now() - Date.parse(ts) < 120000) {
-          await logAct(env, 'robot', 'llamada al telefonillo');
+          await logAct(env, 'robot', 'llamada al telefonillo', ts);
           const body = op.state && op.state.mode === 3 ? 'Tienes activado el modo continuo' : 'Toca para abrir el portal desde la app.';
           await notifySchedules(env, '🔔 Llaman al telefonillo', body, 'portal', { ttl: 60, urgency: 'high', tag: 'ring-' + ts, urgent: true });
         }
@@ -363,6 +364,52 @@ async function tedeeHistory(env, id) {
     date: Number.isFinite(Date.parse(e.date)) ? new Date(e.date).toISOString() : null,
     user: tedeeActor(e)
   }));
+}
+async function collectTedeeManual(env) {
+  if (!env.TEDEE_KEY || !env.AUDIT || typeof env.AUDIT.get !== 'function' || typeof env.AUDIT.put !== 'function') return;
+  try {
+    const now = Date.now();
+    const saved = JSON.parse(await env.AUDIT.get('tedee_manual') || '{"entries":[]}');
+    if (saved.checkedAt <= now && now - saved.checkedAt < 300000) return;
+    const entries = new Map((saved.entries || []).map(e => [e.tedeeId, e]));
+    // Always re-read the latest page: the Bridge may upload old activities after reconnecting.
+    const since = Number.isFinite(saved.checkedAt) ? new Date(saved.checkedAt - 300000).toISOString() : null;
+    for (const lock of await tedeeLocks(env)) {
+      let cursor = null;
+      do {
+        const query = new URLSearchParams({ DeviceId: String(lock.id), Elements: '200', 'Filters.Type': '0' });
+        if (cursor) query.set('LastElemDate', cursor);
+        const list = await tedeeRequest(env, '/deviceactivity?' + query);
+        if (!Array.isArray(list)) throw new Error('Historial de Tedee no válido');
+        let oldest = null;
+        for (const e of list) {
+          if (e.deviceId !== lock.id) continue;
+          const time = Date.parse(e.date);
+          if (!Number.isFinite(time)) throw new Error('Fecha de Tedee no válida');
+          const ts = new Date(time).toISOString();
+          if (!oldest || ts < oldest) oldest = ts;
+          // Event 39 is LockManualUnlocked; remote, button and automatic events are excluded.
+          if (e.event !== 39) continue;
+          if (!Number.isSafeInteger(e.id) || e.id <= 0) throw new Error('Actividad de Tedee no válida');
+          const tedeeId = lock.id + ':' + e.id;
+          if (!entries.has(tedeeId)) entries.set(tedeeId, {
+            tedeeId, ts, user: tedeeActor(e),
+            action: ('desbloqueo manual de Tedee: ' + lock.name).slice(0, 140)
+          });
+        }
+        // Bootstrap only the latest page; later runs page back to the last successful check.
+        if (!since || list.length < 200 || (oldest && oldest <= since)) break;
+        if (!oldest || (cursor && oldest >= cursor)) throw new Error('Paginación de Tedee no válida');
+        cursor = oldest;
+      } while (cursor);
+    }
+    await env.AUDIT.put('tedee_manual', JSON.stringify({
+      checkedAt: now,
+      entries: [...entries.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).slice(-500)
+    }));
+  } catch {
+    console.error('No se pudieron recoger los desbloqueos manuales de Tedee; se reintentará en la próxima ejecución.');
+  }
 }
 async function switchbotRequest(env, path, body) {
   if (!env.SWITCHBOT_TOKEN || !env.SWITCHBOT_SECRET) throw new Error('Configura SWITCHBOT_TOKEN y SWITCHBOT_SECRET en Cloudflare');
@@ -751,6 +798,108 @@ async function mieleOAuth(req, env) {
   } catch (e) { return fail('token: ' + (e && e.message ? e.message : e)); }
 }
 
+// ---- Google Home (Home MCP, prueba de solo lectura) ----
+const GOOGLE_CALLBACK = 'https://vallehouse.antonio-valle-gutierrez.workers.dev/google/callback';
+const GOOGLE_APP = ORIGIN + '/vallehouse/?v=google';
+const GOOGLE_MCP = 'https://home.googleapis.com/mcp';
+const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/home.platform.v2';
+function googleConfig(env) {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) throw new Error('Faltan GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET en Cloudflare');
+}
+async function googleToken(env, params) {
+  googleConfig(env);
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000),
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, ...params }).toString()
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || typeof d.access_token !== 'string' || !d.access_token || !Number.isFinite(d.expires_in)) throw new Error('Google no dio acceso (' + r.status + (typeof d.error === 'string' ? ', ' + d.error : '') + '). Vuelve a conectar Google Home.');
+  const kv = mieleKV(env), old = JSON.parse(await kv.get('google_token') || 'null');
+  // Google solo envía refresh_token en la primera autorización; al renovar hay que conservar el anterior.
+  const refresh = typeof d.refresh_token === 'string' ? d.refresh_token : (old && old.refresh_token) || null;
+  await kv.put('google_token', JSON.stringify({ access_token: d.access_token, refresh_token: refresh, expires_at: Date.now() + d.expires_in * 1000 }));
+  return d.access_token;
+}
+async function googleAccess(env) {
+  const saved = JSON.parse(await mieleKV(env).get('google_token') || 'null');
+  if (!saved) throw new Error('Google Home no está conectado');
+  if (saved.expires_at > Date.now() + 60000) return saved.access_token;
+  if (!saved.refresh_token) throw new Error('Vuelve a conectar Google Home');
+  return googleToken(env, { grant_type: 'refresh_token', refresh_token: saved.refresh_token });
+}
+async function googleOAuth(req, env) {
+  const url = new URL(req.url), state = url.searchParams.get('state') || '';
+  const fail = (motivo = '') => new Response('No se pudo conectar Google Home' + (motivo ? ' (' + motivo + ')' : '') + '. Vuelve a la app e inicia de nuevo la conexión.', {
+    status: 400, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }
+  });
+  if (req.method !== 'GET' || !/^[a-f0-9-]{72}$/.test(state)) return fail();
+  const kv = mieleKV(env), saved = await kv.get('google_oauth:' + state);
+  if (!saved) return fail();
+  const record = JSON.parse(saved);
+  if (record.user !== 'antonio' || !users(env).antonio || record.signature !== await sign(env, 'antonio') || Date.now() - record.created > 600000) return fail();
+  if (url.pathname === '/google/authorize') {
+    googleConfig(env);
+    const target = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    const challenge = pushEncode(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(record.verifier)));
+    target.search = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, response_type: 'code', redirect_uri: GOOGLE_CALLBACK, state, scope: GOOGLE_SCOPE, access_type: 'offline', prompt: 'consent', code_challenge: challenge, code_challenge_method: 'S256' });
+    return new Response(null, { status: 303, headers: { location: target.href, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  }
+  await kv.delete('google_oauth:' + state);
+  if (url.searchParams.has('error') || !url.searchParams.get('code')) return fail(url.searchParams.get('error') || '');
+  try {
+    await googleToken(env, { grant_type: 'authorization_code', code: url.searchParams.get('code'), redirect_uri: GOOGLE_CALLBACK, code_verifier: record.verifier });
+    await logAct(env, 'antonio', 'conectó la cuenta de Google Home');
+    return new Response(null, { status: 303, headers: { location: GOOGLE_APP, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  } catch (e) { return fail(e && e.message ? e.message : String(e)); }
+}
+async function googleMcp(env, session, id, method, params) {
+  const headers = { authorization: 'Bearer ' + await googleAccess(env), 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+  if (session.id) headers['mcp-session-id'] = session.id;
+  if (session.version) headers['mcp-protocol-version'] = session.version;
+  const body = id == null ? { jsonrpc: '2.0', method, ...(params ? { params } : {}) } : { jsonrpc: '2.0', id, method, params: params || {} };
+  const r = await fetch(GOOGLE_MCP, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(30000), headers, body: JSON.stringify(body) });
+  const sid = r.headers.get('mcp-session-id');
+  if (sid) session.id = sid;
+  const text = await r.text();
+  if (id == null) return null;
+  if (!r.ok) throw new Error('Google Home respondió ' + r.status + ': ' + text.slice(0, 300));
+  let msg = null;
+  if ((r.headers.get('content-type') || '').includes('text/event-stream')) {
+    for (const line of text.split('\n')) if (line.startsWith('data:')) { try { const m = JSON.parse(line.slice(5)); if (m && m.id === id) msg = m; } catch {} }
+  } else { try { msg = JSON.parse(text); } catch {} }
+  if (!msg) throw new Error('Respuesta de Google Home no válida');
+  if (msg.error) throw new Error('Google Home: ' + (msg.error.message || msg.error.code));
+  return msg.result;
+}
+function mcpJson(res) {
+  if (res && res.structuredContent && typeof res.structuredContent === 'object') return res.structuredContent;
+  const t = ((res && res.content) || []).filter(c => c && c.type === 'text').map(c => c.text).join('');
+  try { const d = JSON.parse(t); if (d && typeof d === 'object') return d; } catch {}
+  return { raw: t };
+}
+async function googleCall(env, session, id, name, args) {
+  const res = await googleMcp(env, session, id, 'tools/call', { name, arguments: args });
+  const d = mcpJson(res);
+  if ((res && res.isError) || d.raw !== undefined) throw new Error('Google Home (' + name + '): ' + String(d.raw !== undefined ? d.raw : JSON.stringify(d)).slice(0, 300));
+  return d;
+}
+async function googleHome(env) {
+  const session = {};
+  const init = await googleMcp(env, session, 1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'vallehouse', version: '1' } });
+  if (init && typeof init.protocolVersion === 'string') session.version = init.protocolVersion;
+  await googleMcp(env, session, null, 'notifications/initialized');
+  let id = 2, token = '';
+  const resources = [];
+  for (let page = 0; page < 10; page++) {
+    const d = await googleCall(env, session, id++, 'list_home_resources', token ? { pageToken: token } : {});
+    if (Array.isArray(d.resources)) resources.push(...d.resources);
+    token = typeof d.nextPageToken === 'string' ? d.nextPageToken : '';
+    if (!token) break;
+  }
+  const st = await googleCall(env, session, id++, 'list_home_states', { showSynonyms: true });
+  return { connected: true, checkedAt: new Date().toISOString(), resources, states: Array.isArray(st.states) ? st.states : [] };
+}
 // ---- Philips Hue (nube oficial) ----
 const HUE_AUTH = 'https://api.meethue.com/oauth2/';
 const HUE_API = 'https://api.meethue.com/route';
@@ -1297,6 +1446,7 @@ export default {
     try {
       if (path === '/miele/authorize' || path === '/miele/callback') return await mieleOAuth(req, env);
       if (path === '/hue/authorize' || path === '/hue/callback') return await hueOAuth(req, env);
+      if (path === '/google/authorize' || path === '/google/callback') return await googleOAuth(req, env);
       if (path === '/login') return json({ error: 'La entrada con contraseña está desactivada. Usa Face ID o la huella.' }, 410);
       if (path === '/webauthn/login/start' || path === '/webauthn/login/finish') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
@@ -1388,6 +1538,19 @@ export default {
       if (path.startsWith('/admin/') && user !== 'antonio') return json({ error: 'solo el administrador' }, 403);
       const sensitive = path === '/open' || path === '/audit' || path.startsWith('/admin/') || path === '/tedee/action' || (path === '/cmode' && req.method === 'POST');
       if (sensitive && !await stepOk(req, env, user)) return json({ error: 'reauth' }, 403);
+      if (path === '/admin/google/connect') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        googleConfig(env);
+        const state = crypto.randomUUID() + crypto.randomUUID(), verifier = pushEncode(crypto.getRandomValues(new Uint8Array(32)));
+        await mieleKV(env).put('google_oauth:' + state, JSON.stringify({ user, signature: await sign(env, user), verifier, created: Date.now() }), { expirationTtl: 600 });
+        return json({ url: new URL('/google/authorize?state=' + state, GOOGLE_CALLBACK).href });
+      }
+      if (path === '/google') {
+        if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
+        const configured = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+        if (!configured || !await mieleKV(env).get('google_token')) return json({ configured, connected: false });
+        try { return json({ configured, ...await googleHome(env) }); } catch (e) { return json({ error: e.message }, 502); }
+      }
       if (path === '/admin/devices') {
         const kv = mieleKV(env);
         if (req.method === 'POST') {
@@ -1935,7 +2098,8 @@ export default {
         if (user !== 'antonio') return json({ error: 'solo el administrador' }, 403);
         if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return json({ error: 'auditoría no configurada: AUDIT debe ser un KV, no un Secret' }, 500);
         const a = JSON.parse(await env.AUDIT.get('log') || '[]');
-        return json({ entries: a.reverse() });
+        const manual = JSON.parse(await env.AUDIT.get('tedee_manual') || '{"entries":[]}');
+        return json({ entries: [...a.reverse(), ...(manual.entries || [])].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)) });
       }
       return json({ error: 'not found' }, 404);
     } catch (e) {
@@ -1944,6 +2108,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env)]));
+    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env), collectTedeeManual(env)]));
   }
 };

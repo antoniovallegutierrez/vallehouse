@@ -39,6 +39,35 @@ button{font:inherit;border:0;border-radius:12px;cursor:pointer}
 #login button{width:100%;padding:14px;background:#2563eb;color:#fff;font-weight:600}
 .small{background:none;color:#9ca3af;font-size:14px;padding:6px}
 </style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,1,0">
+<style>
+.ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;font-size:26px;line-height:1;letter-spacing:normal;text-transform:none;white-space:nowrap;direction:ltr;font-feature-settings:'liga';-webkit-font-smoothing:antialiased;flex:none;width:28px;overflow:hidden}
+.gh-home{color:#c4c7c5;font-size:14px;margin:-6px 4px 4px}
+.gh-room{margin:18px 4px 8px;font-size:15px;font-weight:500;color:#e3e3e3}
+.gh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gh-tile{display:flex;align-items:center;gap:10px;text-align:left;padding:14px 12px;min-height:68px;background:#2b2d31;color:#e3e3e3;border-radius:20px}
+.gh-tile>div{min-width:0}
+.gh-tile b{display:block;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gh-tile .st{display:block;font-size:12px;color:#c4c7c5;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gh-tile .ms{color:#c4c7c5}
+.gh-tile.on{background:#fbe7a1;color:#1f1f1f}
+.gh-tile.on .ms,.gh-tile.on .st{color:#3c3c3c}
+.gh-tile.alert{background:#f9dedc;color:#410e0b}
+.gh-tile.alert .ms,.gh-tile.alert .st{color:#8c1d18}
+.gh-tile.offline{opacity:.5}
+.gh-foot{color:#9ca3af;font-size:12px;margin:14px 4px}
+.gh-connect{padding:10px 14px;background:#374151;color:#fff}
+#ghSheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;z-index:60}
+#ghSheet[hidden]{display:none}
+#ghSheet .in{background:#1f2023;width:100%;max-height:85vh;overflow:auto;border-radius:24px 24px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));box-sizing:border-box}
+.gh-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.gh-head h3{margin:0;font-size:18px}
+.gh-trait{margin:16px 0 4px;font-size:13px;font-weight:600;color:#a8c7fa}
+.gh-kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #303134;font-size:14px}
+.gh-kv span:last-child{text-align:right;color:#c4c7c5;word-break:break-word}
+#ghSheet details{margin-top:16px;color:#9ca3af;font-size:13px}
+#ghSheet pre{white-space:pre-wrap;word-break:break-word;font-size:11px;max-height:40vh;overflow:auto}
+</style>
 <style>
 body{background:radial-gradient(circle at 20% 0%,#1e3a8a 0%,#111827 55%,#0b1020 100%) fixed;padding:calc(env(safe-area-inset-top) + 8px) 14px 30px}
 h1{font-size:26px;font-weight:800;letter-spacing:-.5px;gap:10px;justify-content:flex-start}
@@ -286,6 +315,7 @@ input,select{max-width:100%}
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><img src="icons/sensores.png" alt=""></div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
     <button class="card" data-v="awning"><div class="ic"><img src="icons/toldo.png" alt=""></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
     <button class="card" data-v="velux"><div class="ic"><img src="icons/velux.png" alt=""></div><div class="t">Velux</div><div class="d">Persianas y sensores</div></button>
+    <button class="card" data-v="google"><div class="ic"><img src="icons/googlehome.svg" alt=""></div><div class="t">Google Home</div><div class="d">Aparatos y estado</div></button>
     <button class="card" data-v="notifications"><span class="dot" hidden></span><div class="ic"><img src="icons/notificaciones.png" alt=""></div><div class="t">Notificaciones</div><div class="d">Avisos en este móvil</div></button>
     <button class="card" data-v="admin" id="cardadmin" hidden><div class="ic"><img src="icons/admin.png" alt=""></div><div class="t">Admin</div><div class="d">Administración</div></button>
   </div>
@@ -296,6 +326,17 @@ input,select{max-width:100%}
     <button class="card" data-v="audit"><div class="ic"><img src="icons/auditoria.png" alt=""></div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" data-v="access"><div class="ic"><img src="icons/admin.png" alt=""></div><div class="t">Accesos</div><div class="d">Aparatos e invitaciones</div></button>
   </div>
+  </section>
+  <section id="v_google" hidden>
+  <h2>Google Home</h2>
+  <div class="gh-home" id="ghTop"></div>
+  <div id="ghList"></div>
+  <p class="gh-foot" id="ghFoot"></p>
+  <button class="gh-connect" id="ghConnect" hidden>Conectar Google Home</button>
+  <div id="ghSheet" hidden><div class="in">
+    <div class="gh-head"><h3 id="ghSheetT"></h3><button class="small" id="ghClose">Cerrar</button></div>
+    <div id="ghSheetB"></div>
+  </div></div>
   </section>
   <section id="v_access" hidden>
   <h2>Accesos</h2>
@@ -706,6 +747,7 @@ function showView(v) {
   view = v;
   $('v_home').hidden = v !== 'home';
   $('v_admin').hidden = v !== 'admin';
+  $('v_google').hidden = v !== 'google';
   $('v_heating').hidden = v !== 'heating';
   $('v_portal').hidden = v !== 'portal';
   $('v_tedee').hidden = v !== 'tedee';
@@ -722,7 +764,7 @@ function showView(v) {
   $('v_placa').hidden = v !== 'placa';
   $('v_lavavajillas').hidden = v !== 'lavavajillas';
   $('back').hidden = v === 'home';
-  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele', 'placa', 'lavavajillas', 'velux'].includes(v);
+  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele', 'placa', 'lavavajillas', 'velux', 'google'].includes(v);
   $('refresh').disabled = mieleView(v) ? mieleLoading || mieleBusy : v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
 }
 
@@ -2302,6 +2344,155 @@ $('mlConnect').onclick = async () => {
   } catch (e) { if (e.message !== 'login') status('No se pudo iniciar la conexión: ' + e.message, true); }
   finally { mieleBusy = false; renderMiele(); }
 };
+$('ghConnect').onclick = async () => {
+  if (session()?.user !== 'antonio') return;
+  if (!confirm('¿Conectar Google Home? Los aparatos y su estado estarán visibles para todos los usuarios de esta app.')) return;
+  $('ghConnect').disabled = true;
+  try {
+    const data = await api('/admin/google/connect', { method: 'POST', body: '{}' });
+    const target = new URL(data.url);
+    if (target.origin !== new URL(API).origin || target.pathname !== '/google/authorize') throw new Error('Dirección de conexión no válida');
+    location.assign(target.href);
+  } catch (e) { if (e.message !== 'login') status('No se pudo iniciar la conexión: ' + e.message, true); }
+  finally { $('ghConnect').disabled = false; }
+};
+const ghIcons = [[/smoke|coalarm|alarm/i, 'detector_smoke'], [/light|lamp|bulb/i, 'lightbulb'], [/thermostat/i, 'thermostat'], [/doorbell/i, 'doorbell'], [/camera/i, 'videocam'], [/lock/i, 'lock'], [/tv|remote|media|cast/i, 'tv'], [/speaker|display|hub|nest/i, 'speaker'], [/outlet|plug|switch/i, 'power'], [/fan/i, 'mode_fan'], [/vacuum|robot/i, 'robot_2'], [/router|wifi|point/i, 'router'], [/blind|cover|shade|shutter|window/i, 'blinds'], [/purifier|air/i, 'air_purifier'], [/charger|evse/i, 'ev_charger'], [/sensor|contact|occupancy|motion|leak|water/i, 'sensors']];
+const ghIcon = type => (ghIcons.find(([re]) => re.test(type || '')) || [, 'devices_other'])[1];
+const ghShort = k => String(k).split(/[/.]/).pop().replace(/Trait$/, '');
+const ghVal = v => v && typeof v === 'object' && !Array.isArray(v) && 'value' in v ? v.value : v;
+const ghTxt = v => {
+  if (v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v.synonyms) && v.synonyms.length) return v.synonyms.join(', ');
+  v = ghVal(v);
+  if (v === true) return 'Sí';
+  if (v === false) return 'No';
+  if (v === null || v === undefined || v === '') return '—';
+  return typeof v === 'object' ? JSON.stringify(v) : String(v);
+};
+const ghConn = c => ({ ONLINE: 'Conectado', OFFLINE: 'Sin conexión', PARTIALLY_ONLINE: 'Conexión parcial' })[c] || c || '—';
+const ghWhen = t => t ? new Date(t).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+const ghTraits = s => Object.fromEntries(Object.entries(s?.traits || {}).map(([k, t]) => [ghShort(k), (t && t.state) || {}]));
+function ghSummary(s) {
+  const conn = String(s?.resourceConnectivityState || '');
+  if (conn.includes('OFFLINE') && !conn.includes('PARTIAL')) return { text: 'Sin conexión', cls: 'offline' };
+  const t = ghTraits(s), f = (tr, k) => t[tr] ? ghVal(t[tr][k]) : undefined, parts = [];
+  let cls = '';
+  if (t.SmokeCoAlarm) {
+    const alarm = ['smokeState', 'coState'].some(k => ghVal(t.SmokeCoAlarm[k]) > 0);
+    parts.push(alarm ? 'Alarma: ' + ghTxt(t.SmokeCoAlarm.expressedState) : 'Sin alarmas');
+    if (alarm) cls = 'alert';
+  }
+  const on = f('OnOff', 'onOff');
+  if (typeof on === 'boolean') { parts.push(on ? 'Encendido' : 'Apagado'); if (on && !cls) cls = 'on'; }
+  const lvl = f('LevelControl', 'currentLevel');
+  if (on && typeof lvl === 'number') parts.push(Math.round(lvl / 254 * 100) + ' %');
+  const temp = f('TemperatureMeasurement', 'measuredValue') ?? f('Thermostat', 'localTemperature');
+  if (typeof temp === 'number') parts.push((Math.abs(temp) > 100 ? temp / 100 : temp).toFixed(1).replace('.', ',') + ' °C');
+  const hum = f('RelativeHumidityMeasurement', 'measuredValue');
+  if (typeof hum === 'number') parts.push(Math.round(hum > 100 ? hum / 100 : hum) + ' % humedad');
+  const lock = f('DoorLock', 'lockState');
+  if (lock !== undefined) parts.push(lock === 1 ? 'Cerrada' : lock === 2 ? 'Abierta' : ghTxt(t.DoorLock.lockState));
+  const bool = f('BooleanState', 'stateValue');
+  if (typeof bool === 'boolean') parts.push(bool ? 'Activado' : 'En reposo');
+  if (conn.includes('PARTIAL')) parts.push('Conexión parcial');
+  return { text: parts.join(' · ') || (s ? 'Conectado' : '—'), cls };
+}
+let ghData = null, ghLoading = false;
+function ghDetail(r) {
+  const d = ghData, states = Object.fromEntries(d.states.map(s => [s.id, s])), s = states[r.id];
+  const names = Object.fromEntries([...d.states, ...d.resources].map(x => [x.id, x.displayName]));
+  const b = $('ghSheetB');
+  b.replaceChildren();
+  $('ghSheetT').textContent = r.displayName || s?.displayName || 'Aparato';
+  const kv = (k, v) => { const row = document.createElement('div'); row.className = 'gh-kv'; const a = document.createElement('span'), c = document.createElement('span'); a.textContent = k; c.textContent = v; row.append(a, c); b.append(row); };
+  const sec = t => { const h = document.createElement('div'); h.className = 'gh-trait'; h.textContent = t; b.append(h); };
+  const info = r.resourceInfo?.deviceInfo || {};
+  const room = (r.parentIds || []).find(p => String(p).startsWith('room@'));
+  kv('Habitación', room ? names[room] || '—' : 'Sin habitación');
+  kv('Tipo', r.type || s?.type || '—');
+  kv('Conexión', ghConn(s?.resourceConnectivityState));
+  kv('Actualizado', ghWhen(s?.timestamp));
+  if (info.vendorName) kv('Fabricante', info.vendorName);
+  if (info.productName) kv('Modelo', info.productName);
+  if (info.hardwareVersionString) kv('Versión de hardware', info.hardwareVersionString);
+  if (info.softwareVersionString) kv('Versión de software', info.softwareVersionString);
+  const parts = d.resources.filter(x => x.isPart && (x.parentIds || []).includes(r.id));
+  const addStates = (st, prefix) => {
+    for (const [k, t] of Object.entries(st?.traits || {})) {
+      sec(prefix + ghShort(k) + (String(t?.connectivityState || '').includes('OFFLINE') ? ' (sin conexión)' : ''));
+      const fields = Object.entries((t && t.state) || {});
+      if (!fields.length) kv('Estado', t?.stateReportingOmitted ? 'No informado' : '—');
+      for (const [f, v] of fields) kv(f, ghTxt(v));
+    }
+  };
+  addStates(s, '');
+  for (const p of parts) addStates(states[p.id], (p.displayName || 'Parte') + ' › ');
+  if (r.supportedTraits?.length) { sec('Funciones admitidas'); kv('Funciones', r.supportedTraits.map(ghShort).join(', ')); }
+  const raw = document.createElement('details'), sum = document.createElement('summary'), pre = document.createElement('pre');
+  sum.textContent = 'Datos originales de Google';
+  pre.textContent = JSON.stringify({ resource: r, state: s || null, parts: parts.map(p => ({ resource: p, state: states[p.id] || null })) }, null, 2);
+  raw.append(sum, pre); b.append(raw);
+  $('ghSheet').hidden = false;
+}
+function ghRender(d) {
+  const list = $('ghList');
+  list.replaceChildren();
+  const states = Object.fromEntries(d.states.map(s => [s.id, s]));
+  const names = Object.fromEntries([...d.states, ...d.resources].map(x => [x.id, x.displayName]));
+  const devs = d.resources.filter(r => String(r.id).startsWith('device@') && !r.isPart);
+  const known = new Set(d.resources.map(r => r.id));
+  for (const s of d.states) if (String(s.id).startsWith('device@') && !known.has(s.id)) devs.push({ id: s.id, displayName: s.displayName, type: s.type, parentIds: [] });
+  $('ghTop').textContent = d.resources.filter(r => String(r.id).startsWith('structure@')).map(h => h.displayName).filter(Boolean).join(' · ');
+  const groups = new Map();
+  for (const r of devs) {
+    const room = (r.parentIds || []).find(p => String(p).startsWith('room@'));
+    const key = room ? names[room] || 'Habitación' : 'Sin habitación';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  const keys = [...groups.keys()].sort((a, b) => (a === 'Sin habitación') - (b === 'Sin habitación') || a.localeCompare(b, 'es'));
+  for (const key of keys) {
+    const h = document.createElement('h3'), grid = document.createElement('div');
+    h.className = 'gh-room'; h.textContent = key; grid.className = 'gh-grid';
+    for (const r of groups.get(key).sort((a, b) => String(a.displayName).localeCompare(String(b.displayName), 'es'))) {
+      const s = states[r.id], sum = ghSummary(s);
+      const tile = document.createElement('button'), ic = document.createElement('span'), txt = document.createElement('div'), n = document.createElement('b'), st = document.createElement('span');
+      tile.className = 'gh-tile' + (sum.cls ? ' ' + sum.cls : '');
+      ic.className = 'ms'; ic.textContent = ghIcon(r.type || s?.type);
+      n.textContent = r.displayName || s?.displayName || 'Aparato';
+      st.className = 'st'; st.textContent = sum.text;
+      txt.append(n, st); tile.append(ic, txt);
+      tile.onclick = () => ghDetail(r);
+      grid.append(tile);
+    }
+    list.append(h, grid);
+  }
+  if (!devs.length) list.textContent = 'Google Home no ha devuelto ningún aparato.';
+  $('ghFoot').textContent = devs.length + ' aparatos · Actualizado ' + ghWhen(d.checkedAt);
+}
+async function loadGoogle() {
+  if (ghLoading) return;
+  ghLoading = true;
+  const admin = session()?.user === 'antonio';
+  if (!ghData) { $('ghList').textContent = 'Cargando Google Home…'; $('ghFoot').textContent = ''; }
+  try {
+    const d = await api('/google');
+    if (d.error) throw new Error(d.error);
+    if (!d.configured || !d.connected) {
+      ghData = null; $('ghTop').textContent = ''; $('ghFoot').textContent = '';
+      $('ghList').textContent = !d.configured ? 'Google Home todavía no está configurado.' : admin ? 'Google Home no está conectado. Pulsa «Conectar Google Home».' : 'Google Home no está conectado. Pídeselo a Antonio.';
+      $('ghConnect').textContent = 'Conectar Google Home';
+      $('ghConnect').hidden = !admin || !d.configured;
+      return;
+    }
+    ghData = d; ghRender(d);
+    $('ghConnect').textContent = 'Volver a conectar Google Home';
+    $('ghConnect').hidden = !admin;
+  } catch (e) {
+    if (e.message !== 'login') { $('ghList').textContent = 'No se pudo cargar Google Home: ' + e.message; $('ghConnect').hidden = !admin; }
+  } finally { ghLoading = false; }
+}
+$('ghClose').onclick = () => { $('ghSheet').hidden = true; };
+$('ghSheet').onclick = e => { if (e.target === $('ghSheet')) $('ghSheet').hidden = true; };
 
 let cm = null, cms = [], cmSchedLoading = false, cmBusy = false, cmRevision = 0;
 function renderCm() {
@@ -2674,6 +2865,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'audit') loadAudit();
   if (c.dataset.v === 'velux') loadVelux();
   if (c.dataset.v === 'access') loadAccess();
+  if (c.dataset.v === 'google') loadGoogle();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'tedee') loadTedee();
   if (c.dataset.v === 'switchbot' || c.dataset.v === 'awning') loadBots();
@@ -2693,7 +2885,7 @@ $('logout').onclick = async () => {
   mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren(); $('plDevices').replaceChildren(); $('dwDevices').replaceChildren(); $('dwCard').textContent = 'Estado y controles';
   tdLocks = []; tdHistories.clear(); tdHistoryOpen.clear(); $('tdLocks').replaceChildren(); $('tdState').textContent = 'Consultando…';
 };
-$('refresh').onclick = () => { if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
+$('refresh').onclick = () => { if (view === 'google') return loadGoogle(); if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 function refreshVisible() {
@@ -2760,6 +2952,7 @@ if (creds() && session()) {
   if (target === 'heating') { showView(target); refresh(); loadSched(); }
   if (target === 'portal') { showView(target); loadCm(); loadCmSched(); loadHistory(); }
   if (mieleView(target)) { showView(target); loadMiele(); }
+  if (target === 'google') { showView(target); loadGoogle(); }
 }
 </script>
 </body>
