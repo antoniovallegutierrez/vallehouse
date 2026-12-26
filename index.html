@@ -312,7 +312,8 @@ input,select{max-width:100%}
     <button class="card" data-v="lights"><span class="dot" hidden></span><div class="ic"><img src="icons/luces.png" alt=""></div><div class="t">Luces</div><div class="d">Encender y apagar</div></button>
     <button class="card" data-v="miele"><span class="dot" hidden></span><div class="ic"><img src="icons/lavadora.png" alt=""></div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
     <button class="card" data-v="lavavajillas"><div class="ic"><img src="icons/lavavajillas.png" alt=""></div><div class="t">Lavavajillas</div><div class="d" id="dwCard">Estado y controles</div></button>
-    <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><img src="icons/sensores.png" alt=""></div><div class="t">Sensores</div><div class="d">Temperatura, humo y agua</div></button>
+    <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><img src="icons/sensores.png" alt=""></div><div class="t">Sensores</div><div class="d">Temperatura y agua</div></button>
+    <button class="card" data-v="smoke"><span class="dot" hidden></span><div class="ic"><img src="icons/humo.svg" alt=""></div><div class="t">Humo</div><div class="d">Shelly y Nest Protect</div></button>
     <button class="card" data-v="awning"><div class="ic"><img src="icons/toldo.png" alt=""></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
     <button class="card" data-v="velux"><div class="ic"><img src="icons/velux.png" alt=""></div><div class="t">Velux</div><div class="d">Persianas y sensores</div></button>
     <button class="card" data-v="google"><div class="ic"><img src="icons/googlehome.svg" alt=""></div><div class="t">Google Home</div><div class="d">Aparatos y estado</div></button>
@@ -471,6 +472,12 @@ input,select{max-width:100%}
   <h2 id="shOtherTitle" hidden>Otros aparatos</h2>
   <div id="shOther"></div>
   <div class="alog note">Sensores agrupados por las salas de Shelly Cloud. Los cambios de sala pueden tardar hasta 10 minutos en aparecer. El lápiz permite poner un nombre propio, compartido en esta app, sin cambiarlo en Shelly. Estado de Shelly Cloud, actualizado cada minuto mientras estás aquí. Los sensores a pilas pueden mostrar su última lectura o estar dormidos. No sustituye las alarmas del aparato ni de Shelly.</div>
+  </section>
+  <section id="v_smoke" hidden>
+  <h2>Humo</h2>
+  <div class="alog" id="smState" role="status" aria-live="polite">Consultando detectores…</div>
+  <div id="smList"></div>
+  <div class="alog note">Detectores de humo de Shelly y Nest Protect de Google Home. Se consulta al abrir y con ↻. Google Home puede tardar unos segundos en responder.</div>
   </section>
   <section id="v_miele" hidden>
   <h2>Lavadora/secadora</h2>
@@ -756,6 +763,7 @@ function showView(v) {
   $('v_switchbot').hidden = v !== 'switchbot';
   $('v_awning').hidden = v !== 'awning';
   $('v_shelly').hidden = v !== 'shelly';
+  $('v_smoke').hidden = v !== 'smoke';
   $('v_lights').hidden = v !== 'lights';
   $('v_notifications').hidden = v !== 'notifications';
   $('v_freezer').hidden = v !== 'freezer';
@@ -764,7 +772,7 @@ function showView(v) {
   $('v_placa').hidden = v !== 'placa';
   $('v_lavavajillas').hidden = v !== 'lavavajillas';
   $('back').hidden = v === 'home';
-  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele', 'placa', 'lavavajillas', 'velux', 'google'].includes(v);
+  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele', 'placa', 'lavavajillas', 'velux', 'google', 'smoke'].includes(v);
   $('refresh').disabled = mieleView(v) ? mieleLoading || mieleBusy : v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
 }
 
@@ -812,8 +820,9 @@ async function homeStatus() {
       if (!current()) return;
       renderShelly();
       dot('lights', ds.some(d => d.switches.some(s => s.on)) ? 'on' : 'off');
-      dot('shelly', ds.some(d => d.smoke === true || d.flood === true) ? 'alarm' : ds.some(shSensor) ? 'on' : 'off');
-    } catch (e) { if (e.message !== 'login') { dot('lights', null); dot('shelly', null); } }
+      dot('shelly', ds.some(d => d.flood === true) ? 'alarm' : ds.some(shSensor) ? 'on' : 'off');
+      dot('smoke', ds.some(d => d.smoke === true) ? 'alarm' : ds.some(d => d.smoke !== null) ? 'on' : 'off');
+    } catch (e) { if (e.message !== 'login') { dot('lights', null); dot('shelly', null); dot('smoke', null); } }
   })();
   (async () => {
     try {
@@ -1426,7 +1435,7 @@ async function shellySnapshot(force = false) {
   shDevices = ds; shStale = false; shFetchedAt = Date.now();
   return ds;
 }
-function shSensor(d) { return d.temps.length || d.smoke !== null || d.flood !== null || d.battery !== null; }
+function shSensor(d) { return d.temps.length || d.flood !== null || (d.battery !== null && d.smoke === null); }
 function snTile(grid, icon, value, label, cls) {
   const t = document.createElement('div'); t.className = 'sntile' + (cls ? ' ' + cls : '');
   const i = document.createElement('div'); i.className = 'si'; i.textContent = icon;
@@ -1450,14 +1459,14 @@ function renderShelly() {
     }
   }
   if (!lights.childElementCount) lights.innerHTML = '<div class="alog note" style="grid-column:1/-1">No hay luces ni interruptores en tu cuenta de Shelly.</div>';
-  const alarm = shDevices.filter(d => d.smoke === true || d.flood === true);
-  const checks = shDevices.filter(d => d.smoke !== null || d.flood !== null);
+  const alarm = shDevices.filter(d => d.flood === true);
+  const checks = shDevices.filter(d => d.flood !== null);
   const uncertain = shStale || checks.some(d => !d.online);
   $('shAlarm').hidden = !shDevices.length;
   $('shAlarm').className = 'alog ' + (alarm.length ? 'shalarm' : uncertain || !checks.length ? 'shwarn' : 'shgood');
-  $('shAlarm').textContent = alarm.length ? 'Alarma registrada: ' + alarm.map(d => d.name + (d.smoke ? ' · humo' : '') + (d.flood ? ' · agua' : '')).join(', ')
+  $('shAlarm').textContent = alarm.length ? 'Alarma de agua: ' + alarm.map(d => d.name).join(', ')
     : uncertain ? 'Sin alarmas en la última lectura. Hay datos sin actualizar o sensores sin conexión.'
-    : checks.length ? 'Sin alarmas de humo ni agua en los sensores consultados.' : 'No hay datos de sensores de humo o agua.';
+    : checks.length ? 'Sin alarmas de agua en los sensores consultados.' : 'No hay datos de sensores de agua.';
   const groups = new Map();
   for (const d of shDevices) {
     if (shSensor(d)) {
@@ -1480,11 +1489,10 @@ function renderShelly() {
         snTile(grid, '🌡️', t.tC.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + '°', 'Temperatura');
         if (t.rh !== null) snTile(grid, '💦', t.rh + ' %', 'Humedad');
       }
-      if (d.smoke !== null) snTile(grid, d.smoke ? '🚨' : '💨', d.smoke ? '¡HUMO!' : 'Sin humo', 'Detector de humo', d.smoke ? 'alarm' : 'ok');
       if (d.flood !== null) snTile(grid, d.flood ? '🚨' : '🌊', d.flood ? '¡AGUA!' : 'Seco', 'Detector de agua', d.flood ? 'alarm' : 'ok');
       if (d.battery !== null) snTile(grid, '🔋', d.battery + ' %', 'Pila', d.battery <= 20 ? 'low' : '');
       dev.appendChild(grid); groups.get(roomId).appendChild(dev);
-    } else if (!d.switches.length) {
+    } else if (!d.switches.length && d.smoke === null) {
       const box = document.createElement('div'); box.className = 'alog';
       const title = document.createElement('b'); title.textContent = d.name;
       const data = document.createElement('div'); data.textContent = 'Sin datos compatibles · ' + d.code;
@@ -1496,6 +1504,78 @@ function renderShelly() {
   if (!sensors.childElementCount && shDevices.length) sensors.innerHTML = '<div class="alog note">No hay sensores compatibles en tu cuenta de Shelly.</div>';
   $('shOtherTitle').hidden = !other.childElementCount;
 }
+let smLoading = false;
+function smDevice(list, name, sub, online, tiles) {
+  const dev = document.createElement('div'); dev.className = 'sndev' + (online ? '' : ' off');
+  const h = document.createElement('div'); h.className = 'sndevh';
+  const nm = document.createElement('b'); nm.textContent = name;
+  const st = document.createElement('span'); st.className = 'note'; st.textContent = sub;
+  h.append(nm, st); dev.appendChild(h);
+  const grid = document.createElement('div'); grid.className = 'sngrid';
+  for (const t of tiles) snTile(grid, ...t);
+  dev.appendChild(grid); list.appendChild(dev);
+}
+// Matter SmokeCoAlarm: 0 normal, 1 aviso, 2 crítico; PowerSource da la batería en medios puntos (0–200).
+function smNest(d) {
+  const out = [], names = Object.fromEntries([...d.states, ...d.resources].map(x => [x.id, x.displayName]));
+  const rooms = Object.fromEntries(d.resources.map(r => [r.id, (r.parentIds || []).find(p => String(p).startsWith('room@'))]));
+  for (const s of d.states) {
+    const t = Object.fromEntries(Object.entries(s.traits || {}).map(([k, v]) => [ghShort(k), (v && v.state) || {}]));
+    if (!t.SmokeCoAlarm) continue;
+    const a = t.SmokeCoAlarm, n = k => { const v = ghVal(a[k]); return typeof v === 'number' ? v : v === true ? 1 : v === false ? 0 : null; };
+    const smoke = n('smokeState'), co = n('coState'), bat = n('batteryAlert'), fault = n('hardwareFaultAlert'), eos = n('endOfServiceAlert');
+    const pct = t.PowerSource ? ghVal(t.PowerSource.batPercentRemaining) : null;
+    const conn = String(s.resourceConnectivityState || '');
+    const lvl = (v, ok, warn, bad) => v === null ? null : v === 0 ? ['ok', ok] : v === 1 ? ['warn', warn] : ['alarm', bad];
+    out.push({ name: s.displayName || names[s.id] || 'Nest Protect', room: names[rooms[s.id]] || '', online: !conn.includes('OFFLINE') || conn.includes('PARTIAL'),
+      smoke: lvl(smoke, 'Sin humo', 'Aviso de humo', '¡HUMO!'), co: lvl(co, 'Sin CO', 'Aviso de CO', '¡CO!'), bat: lvl(bat, 'Batería bien', 'Batería baja', 'Batería agotada'),
+      fault: fault === null && eos === null ? null : fault > 0 ? ['alarm', 'Fallo'] : eos > 0 ? ['warn', 'Caducado'] : ['ok', 'Sin fallos'],
+      pct: typeof pct === 'number' ? Math.round(pct / 2) : null, at: s.timestamp });
+  }
+  return out;
+}
+async function loadSmoke() {
+  if (smLoading) return;
+  smLoading = true;
+  if (view === 'smoke') $('refresh').disabled = true;
+  $('smState').className = 'alog'; $('smState').textContent = 'Consultando detectores…';
+  const [sh, gh] = await Promise.allSettled([shellySnapshot(true), api('/google')]);
+  try {
+    if ([sh, gh].some(r => r.status === 'rejected' && r.reason?.message === 'login')) return;
+    const list = $('smList'); list.replaceChildren();
+    const notes = [];
+    let alarm = [], warn = [], count = 0;
+    if (sh.status === 'fulfilled') {
+      for (const d of sh.value.filter(x => x.smoke !== null)) {
+        count++;
+        const tiles = [[d.smoke ? '🚨' : '💨', d.smoke ? '¡HUMO!' : 'Sin humo', 'Humo', d.smoke ? 'alarm' : 'ok']];
+        if (d.battery !== null) tiles.push(['🔋', d.battery + ' %', 'Pila', d.battery <= 20 ? 'low' : '']);
+        smDevice(list, d.name, 'Shelly · ' + (d.online ? 'Conectado' : 'Sin conexión · última lectura'), d.online, tiles);
+        if (d.smoke) alarm.push(d.name + ' · humo');
+        if (!d.online) warn.push(d.name + ' sin conexión');
+      }
+    } else notes.push('Shelly no respondió: ' + sh.reason.message);
+    if (gh.status === 'fulfilled' && gh.value.connected) {
+      for (const p of smNest(gh.value)) {
+        count++;
+        const tiles = [];
+        const add = (x, icon, label) => { if (x) tiles.push([x[0] === 'alarm' ? '🚨' : x[0] === 'warn' ? '⚠️' : icon, x[1], label, x[0] === 'alarm' ? 'alarm' : x[0] === 'warn' ? 'low' : 'ok']); };
+        add(p.smoke, '💨', 'Humo'); add(p.co, '🫧', 'Monóxido (CO)'); add(p.bat, '🔋', 'Batería'); add(p.fault, '🛠️', 'Detector');
+        if (p.pct !== null) tiles.push(['🔋', p.pct + ' %', 'Carga', p.pct <= 20 ? 'low' : '']);
+        smDevice(list, p.name, 'Nest Protect' + (p.room ? ' · ' + p.room : '') + ' · ' + (p.online ? 'Conectado' : 'Sin conexión') + ' · ' + ghWhen(p.at), p.online, tiles);
+        for (const [x, what] of [[p.smoke, 'humo'], [p.co, 'CO']]) if (x && x[0] !== 'ok') alarm.push(p.name + ' · ' + x[1].replace(/[¡!]/g, '').toLowerCase() || what);
+        for (const x of [p.bat, p.fault]) if (x && x[0] !== 'ok') (x[0] === 'alarm' ? alarm : warn).push(p.name + ' · ' + x[1].toLowerCase());
+        if (!p.online) warn.push(p.name + ' sin conexión');
+      }
+    } else if (gh.status === 'fulfilled') notes.push('Google Home no está conectado.');
+    else notes.push('Google Home no respondió: ' + gh.reason.message);
+    if (!count) list.innerHTML = '<div class="alog note">No se han encontrado detectores de humo.</div>';
+    $('smState').className = 'alog ' + (alarm.length ? 'shalarm' : warn.length || notes.length ? 'shwarn' : 'shgood');
+    $('smState').textContent = (alarm.length ? 'Alarma: ' + alarm.join(', ') : warn.length ? 'Sin alarmas. Revisa: ' + warn.join(', ') : count ? 'Sin alarmas en ' + count + ' detectores.' : 'Sin detectores.') + (notes.length ? ' ' + notes.join(' ') : '');
+    setDot('smoke', alarm.length ? 'alarm' : count ? 'on' : 'off');
+  } finally { smLoading = false; if (view === 'smoke') $('refresh').disabled = false; }
+}
+
 function renameSensor(d, dev) {
   if (dev.querySelector('form')) return;
   const form = document.createElement('form'), input = document.createElement('input');
@@ -2866,6 +2946,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'velux') loadVelux();
   if (c.dataset.v === 'access') loadAccess();
   if (c.dataset.v === 'google') loadGoogle();
+  if (c.dataset.v === 'smoke') loadSmoke();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'tedee') loadTedee();
   if (c.dataset.v === 'switchbot' || c.dataset.v === 'awning') loadBots();
@@ -2885,7 +2966,7 @@ $('logout').onclick = async () => {
   mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren(); $('plDevices').replaceChildren(); $('dwDevices').replaceChildren(); $('dwCard').textContent = 'Estado y controles';
   tdLocks = []; tdHistories.clear(); tdHistoryOpen.clear(); $('tdLocks').replaceChildren(); $('tdState').textContent = 'Consultando…';
 };
-$('refresh').onclick = () => { if (view === 'google') return loadGoogle(); if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
+$('refresh').onclick = () => { if (view === 'google') return loadGoogle(); if (view === 'smoke') return loadSmoke(); if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 function refreshVisible() {
@@ -2953,6 +3034,7 @@ if (creds() && session()) {
   if (target === 'portal') { showView(target); loadCm(); loadCmSched(); loadHistory(); }
   if (mieleView(target)) { showView(target); loadMiele(); }
   if (target === 'google') { showView(target); loadGoogle(); }
+  if (target === 'smoke') { showView(target); loadSmoke(); }
 }
 </script>
 </body>
