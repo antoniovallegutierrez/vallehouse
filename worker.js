@@ -456,6 +456,36 @@ async function switchbotMeters(env, id) {
   return { meter: { ...meter, temperature: state.temperature, humidity: num(state.humidity), battery: num(state.battery), checkedAt: new Date().toISOString() } };
 }
 
+const FREEZER_ALERT = -20, FREEZER_OK = -22;
+// Mismo criterio que la app: primero por nombre y, si no, el primer termómetro con nube.
+async function watchFreezer(env) {
+  if (!env.SWITCHBOT_TOKEN || !env.SWITCHBOT_SECRET || !env.AUDIT || typeof env.AUDIT.get !== 'function' || typeof env.AUDIT.put !== 'function') return;
+  try {
+    const now = Date.now();
+    const saved = JSON.parse(await env.AUDIT.get('freezer_watch') || '{}');
+    if (saved.checkedAt <= now && now - saved.checkedAt < 300000) return;
+    await env.AUDIT.put('freezer_watch', JSON.stringify({ ...saved, checkedAt: now }));
+    const { meters } = await switchbotMeters(env);
+    const meter = meters.find(m => /congel|freezer/i.test(m.name) && m.cloud) || meters.find(m => m.cloud);
+    if (!meter) return;
+    const state = await switchbotRequest(env, '/devices/' + encodeURIComponent(meter.deviceId) + '/status');
+    const m = meter, t = num(state?.temperature);
+    if (t === null) return;
+    const txt = t.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C';
+    let alarm = !!saved.alarm;
+    if (!alarm && t > FREEZER_ALERT) {
+      alarm = true;
+      await logAct(env, 'robot', 'congelador a ' + txt + ': supera ' + FREEZER_ALERT + ' °C');
+      await notifySchedules(env, '🧊 Congelador: temperatura alta', m.name + ' está a ' + txt + ' (límite ' + FREEZER_ALERT + ' °C). Revisa la puerta y la corriente.', 'freezer', { urgency: 'high', tag: 'freezer-alarm', urgent: true });
+    } else if (alarm && t <= FREEZER_OK) {
+      alarm = false;
+      await logAct(env, 'robot', 'congelador recuperado: ' + txt);
+      await notifySchedules(env, 'Congelador: temperatura normal', m.name + ' vuelve a estar a ' + txt + '.', 'freezer', { tag: 'freezer-alarm' });
+    }
+    await env.AUDIT.put('freezer_watch', JSON.stringify({ checkedAt: now, alarm, temperature: t, meter: meter.deviceId }));
+  } catch {}
+}
+
 // Shelly Cloud: device list from /device/all_status (documented under Real Time Events), names and on/off via the v2 API.
 // The cloud allows about one request per second, hence the pauses between calls.
 function shellyBase(env) {
@@ -2108,6 +2138,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env), collectTedeeManual(env)]));
+    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env), collectTedeeManual(env), watchFreezer(env)]));
   }
 };
