@@ -354,6 +354,13 @@ function tedeeActor(e) {
   if (clean(e.accessLinkName)) return 'Enlace «' + clean(e.accessLinkName) + '»';
   return null;
 }
+// Nombre en Tedee -> usuario de Vallehouse. Añadir aquí a las personas nuevas que aparezcan en Tedee.
+const TEDEE_PEOPLE = { 'antonio valle': 'antonio', 'alejandro valle': 'alejandro', 'nacho valle': 'nacho', 'sandra ortiz': 'sandra', 'pablo valle': 'pablo' };
+function auditUser(name) {
+  if (typeof name !== 'string') return name;
+  const key = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return TEDEE_PEOPLE[key] || name;
+}
 async function tedeeHistory(env, id) {
   const lock = tedeeLock(await tedeeRequest(env, '/lock/' + id));
   if (lock.id !== id) throw new Error('Cerradura de Tedee no válida');
@@ -2145,7 +2152,7 @@ export default {
         if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return json({ error: 'auditoría no configurada: AUDIT debe ser un KV, no un Secret' }, 500);
         const a = JSON.parse(await env.AUDIT.get('log') || '[]');
         const manual = JSON.parse(await env.AUDIT.get('tedee_manual') || '{"entries":[]}');
-        return json({ entries: [...a.reverse(), ...(manual.entries || [])].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)) });
+        return json({ entries: [...a.reverse(), ...(manual.entries || []).map(e => ({ ...e, user: auditUser(e.user) }))].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)) });
       }
       return json({ error: 'not found' }, 404);
     } catch (e) {
