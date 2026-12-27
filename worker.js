@@ -365,6 +365,14 @@ async function tedeeHistory(env, id) {
     user: tedeeActor(e)
   }));
 }
+// Mismos grupos que el historial de Tedee en la app.
+const TEDEE_GROUPS = [
+  [[32, 34, 36, 38, 59, 65, 66, 90, 94, 226, 227], 'cerrada con llave'],
+  [[33, 35, 37, 39, 57, 61, 67, 68, 77, 78, 88, 93, 228, 229], 'desbloqueada'],
+  [[51, 52, 53, 55, 60, 63, 76, 80, 81, 87, 91, 92, 230, 231, 234, 235], 'resbalón recogido'],
+  [[47, 48, 49, 54, 58, 64, 79, 89, 232, 233, 8193], 'cierre parcial']
+];
+const TEDEE_ORDER_WINDOW = 90000;
 async function collectTedeeManual(env) {
   if (!env.TEDEE_KEY || !env.AUDIT || typeof env.AUDIT.get !== 'function' || typeof env.AUDIT.put !== 'function') return;
   try {
@@ -374,10 +382,11 @@ async function collectTedeeManual(env) {
     const entries = new Map((saved.entries || []).map(e => [e.tedeeId, e]));
     // Always re-read the latest page: the Bridge may upload old activities after reconnecting.
     const since = Number.isFinite(saved.checkedAt) ? new Date(saved.checkedAt - 300000).toISOString() : null;
+    const orders = JSON.parse(await env.AUDIT.get('tedee_orders') || '[]');
     for (const lock of await tedeeLocks(env)) {
       let cursor = null;
       do {
-        const query = new URLSearchParams({ DeviceId: String(lock.id), Elements: '200', 'Filters.Type': '0' });
+        const query = new URLSearchParams({ DeviceId: String(lock.id), Elements: '200' });
         if (cursor) query.set('LastElemDate', cursor);
         const list = await tedeeRequest(env, '/deviceactivity?' + query);
         if (!Array.isArray(list)) throw new Error('Historial de Tedee no válido');
@@ -388,13 +397,16 @@ async function collectTedeeManual(env) {
           if (!Number.isFinite(time)) throw new Error('Fecha de Tedee no válida');
           const ts = new Date(time).toISOString();
           if (!oldest || ts < oldest) oldest = ts;
-          // Event 39 is LockManualUnlocked; remote, button and automatic events are excluded.
-          if (e.event !== 39) continue;
+          const group = TEDEE_GROUPS.find(([codes]) => codes.includes(e.event));
+          if (!group) continue;
+          // Las órdenes de Vallehouse ya están en Auditoría con su usuario; su eco en Tedee se omite.
+          if (e.event !== 39 && orders.some(o => o.lock === lock.id && time >= o.at - 5000 && time <= o.at + TEDEE_ORDER_WINDOW)) continue;
           if (!Number.isSafeInteger(e.id) || e.id <= 0) throw new Error('Actividad de Tedee no válida');
           const tedeeId = lock.id + ':' + e.id;
           if (!entries.has(tedeeId)) entries.set(tedeeId, {
             tedeeId, ts, user: tedeeActor(e),
-            action: ('desbloqueo manual de Tedee: ' + lock.name).slice(0, 140)
+            // Event 39 is LockManualUnlocked.
+            action: (e.event === 39 ? 'desbloqueo manual de Tedee: ' + lock.name : 'Tedee ' + lock.name + ': ' + group[1]).slice(0, 140)
           });
         }
         // Bootstrap only the latest page; later runs page back to the last successful check.
@@ -405,7 +417,7 @@ async function collectTedeeManual(env) {
     }
     await env.AUDIT.put('tedee_manual', JSON.stringify({
       checkedAt: now,
-      entries: [...entries.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).slice(-500)
+      entries: [...entries.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).slice(-1000)
     }));
   } catch {
     console.error('No se pudieron recoger los desbloqueos manuales de Tedee; se reintentará en la próxima ejecución.');
@@ -1913,6 +1925,10 @@ export default {
           if (result.error) return json({ error: result.error }, result.status);
           const label = { lock: 'cerrar con llave', unlock: 'abrir', unlockOnly: 'desbloquear sin abrir', pull: 'recoger el resbalón' }[body.action];
           await logAct(env, user, 'envió orden de ' + label + ' a Tedee: ' + result.lock.name);
+          try {
+            const orders = JSON.parse(await env.AUDIT.get('tedee_orders') || '[]');
+            await env.AUDIT.put('tedee_orders', JSON.stringify([...orders.filter(o => Date.now() - o.at < 3600000), { lock: result.lock.id, at: Date.now() }].slice(-50)));
+          } catch {}
           return json({ ok: true });
         } catch (e) { return json({ error: e.message }, 502); }
       }
