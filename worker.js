@@ -433,10 +433,11 @@ async function collectTedeeManual(env) {
   try {
     const now = Date.now();
     const saved = JSON.parse(await env.AUDIT.get('tedee_manual') || '{"entries":[]}');
-    if (saved.checkedAt <= now && now - saved.checkedAt < 300000) return;
+    // El plan gratuito de KV permite 1.000 escrituras al día: se revisa por minuto del reloj y solo se escribe si hay novedades.
+    if (madridMinute(new Date(now)) % 5 !== 1) return;
     const entries = new Map((saved.entries || []).map(e => [e.tedeeId, e]));
     // Always re-read the latest page: the Bridge may upload old activities after reconnecting.
-    const since = Number.isFinite(saved.checkedAt) ? new Date(saved.checkedAt - 300000).toISOString() : null;
+    const since = saved.entries?.length || Number.isFinite(saved.checkedAt) ? new Date(now - 900000).toISOString() : null;
     const orders = JSON.parse(await env.AUDIT.get('tedee_orders') || '[]');
     for (const lock of await tedeeLocks(env)) {
       let cursor = null;
@@ -470,10 +471,8 @@ async function collectTedeeManual(env) {
         cursor = oldest;
       } while (cursor);
     }
-    await env.AUDIT.put('tedee_manual', JSON.stringify({
-      checkedAt: now,
-      entries: [...entries.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).slice(-1000)
-    }));
+    const next = [...entries.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).slice(-1000);
+    if (JSON.stringify(next) !== JSON.stringify(saved.entries || [])) await env.AUDIT.put('tedee_manual', JSON.stringify({ entries: next }));
   } catch {
     console.error('No se pudieron recoger los desbloqueos manuales de Tedee; se reintentará en la próxima ejecución.');
   }
@@ -530,8 +529,7 @@ async function watchFreezer(env) {
   try {
     const now = Date.now();
     const saved = JSON.parse(await env.AUDIT.get('freezer_watch') || '{}');
-    if (saved.checkedAt <= now && now - saved.checkedAt < 300000) return;
-    await env.AUDIT.put('freezer_watch', JSON.stringify({ ...saved, checkedAt: now }));
+    if (madridMinute(new Date(now)) % 5 !== 0) return;
     let meter = null, t = null;
     try {
       const { meters } = await switchbotMeters(env);
@@ -547,7 +545,7 @@ async function watchFreezer(env) {
         await logAct(env, 'robot', 'congelador sin datos desde las ' + madridTime(since));
         await notifySchedules(env, '🧊 Congelador sin datos', 'El termómetro del congelador no envía la temperatura desde las ' + madridTime(since) + '. Revisa el hub de SwitchBot y las pilas del termómetro.', 'freezer', { tag: 'freezer-nodata' });
       }
-      await env.AUDIT.put('freezer_watch', JSON.stringify({ ...saved, checkedAt: now, noDataSince: since, noDataSent }));
+      if (saved.noDataSince !== since || !!saved.noDataSent !== noDataSent) await env.AUDIT.put('freezer_watch', JSON.stringify({ ...saved, noDataSince: since, noDataSent }));
       return;
     }
     if (saved.noDataSent) {
@@ -566,21 +564,21 @@ async function watchFreezer(env) {
       await logAct(env, 'robot', 'congelador recuperado: ' + txt);
       await notifySchedules(env, 'Congelador: temperatura normal', m.name + ' vuelve a estar a ' + txt + '.', 'freezer', { tag: 'freezer-alarm' });
     }
-    await env.AUDIT.put('freezer_watch', JSON.stringify({ checkedAt: now, alarm, temperature: t, meter: meter.deviceId }));
+    if (!!saved.alarm !== alarm || saved.meter !== meter.deviceId || saved.noDataSince != null) await env.AUDIT.put('freezer_watch', JSON.stringify({ alarm, meter: meter.deviceId }));
   } catch {}
 }
 
 const CO2_ALERT = 1000, CO2_OK = 950;
 // Un aviso por habitación hasta que baje de CO2_OK. Si Velux falla se espera una hora: cada inicio de
 // sesión con contraseña manda un correo de seguridad de Velux.
-async function watchCo2(env) {
+async function watchCo2(env, date = new Date()) {
   if (!env.VELUX_USER || !env.VELUX_PASS || !env.AUDIT || typeof env.AUDIT.get !== 'function' || typeof env.AUDIT.put !== 'function') return;
-  const now = Date.now();
+  const now = date.getTime();
+  if (madridMinute(date) % 5 !== 4) return;
   let saved;
   try {
     saved = JSON.parse(await env.AUDIT.get('co2_watch') || '{}');
-    if (saved.nextAt > now && saved.nextAt - now <= 3600000) return;
-    await env.AUDIT.put('co2_watch', JSON.stringify({ ...saved, nextAt: now + 300000 }));
+    if (saved.failUntil > now && saved.failUntil - now <= 3600000) return;
     const high = { ...(saved.high || {}) };
     const homes = await veluxState(env);
     try { await trackOnline(env, 'velux', homes.flatMap(h => h.gateways.map(g => ({ id: g.id, name: 'Pasarela de Velux', online: g.online }))), now); } catch {}
@@ -593,9 +591,9 @@ async function watchCo2(env) {
         await notifySchedules(env, '🌬️ CO₂ alto: ' + room.name, 'La habitación ' + room.name + ' tiene un CO₂ por encima de ' + CO2_ALERT + ' ppm (' + room.co2 + ' ppm), intenta ventilar.', 'velux', { tag: 'co2-' + room.id });
       } else if (high[key] && room.co2 < CO2_OK) delete high[key];
     }
-    await env.AUDIT.put('co2_watch', JSON.stringify({ nextAt: now + 300000, high }));
+    if (saved.failUntil || JSON.stringify(high) !== JSON.stringify(saved.high || {})) await env.AUDIT.put('co2_watch', JSON.stringify({ high }));
   } catch {
-    try { await env.AUDIT.put('co2_watch', JSON.stringify({ ...(saved || {}), nextAt: now + 3600000 })); } catch {}
+    try { await env.AUDIT.put('co2_watch', JSON.stringify({ high: saved?.high || {}, failUntil: now + 3600000 })); } catch {}
   }
 }
 const madridTime = ts => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
@@ -605,7 +603,7 @@ const OFFLINE_MS = 30 * 60000;
 // Lleva la cuenta de aparatos sin conexión de una fuente. Cada fuente usa su propia clave porque las tareas corren a la vez.
 async function trackOnline(env, source, list, now = Date.now()) {
   const kvKey = 'online_' + source;
-  const down = JSON.parse(await env.AUDIT.get(kvKey) || '{}');
+  const raw = await env.AUDIT.get(kvKey) || '{}', down = JSON.parse(raw);
   for (const d of list) {
     const k = String(d.id), cur = down[k];
     if (!d.online) {
@@ -623,7 +621,7 @@ async function trackOnline(env, source, list, now = Date.now()) {
       }
     }
   }
-  await env.AUDIT.put(kvKey, JSON.stringify(down));
+  if (JSON.stringify(down) !== raw) await env.AUDIT.put(kvKey, JSON.stringify(down));
 }
 
 const TEDEE_STATES = { 0: 'sin calibrar', 1: 'calibrando', 2: 'sin cerrar con llave', 3: 'cierre parcial', 4: 'abriendo', 5: 'cerrando', 7: 'resbalón recogido', 8: 'recogiendo resbalón', 9: 'estado desconocido', 18: 'actualizando' };
@@ -691,7 +689,7 @@ async function watchUponor(env, date = new Date()) {
     if (!up) return;
     const bases = await roomBases(up);
     const v = await up.read(bases.flatMap(b => [b + 25, b + 29]));
-    const saved = JSON.parse(await env.AUDIT.get('cold_watch') || '{}');
+    const coldRaw = await env.AUDIT.get('cold_watch') || '{}', saved = JSON.parse(coldRaw);
     for (const b of bases) {
       const t = Number(v[b + 25]), name = String(v[b + 29] || 'Sala').trim();
       if (!Number.isFinite(t) || t < -30 || t > 60) continue;
@@ -702,7 +700,7 @@ async function watchUponor(env, date = new Date()) {
         await notifySchedules(env, '❄️ Habitación fría: ' + name, 'La habitación ' + name + ' está a ' + txt + ' (por debajo de ' + COLD_ROOM + ' °C). Revisa la calefacción.', 'heating', { tag: 'cold-' + b });
       } else if (saved[b] && t >= COLD_OK) delete saved[b];
     }
-    await env.AUDIT.put('cold_watch', JSON.stringify(saved));
+    if (JSON.stringify(saved) !== coldRaw) await env.AUDIT.put('cold_watch', JSON.stringify(saved));
   } catch {
   } finally { if (up) up.close(); }
 }
@@ -714,7 +712,7 @@ async function watchMiele(env, date = new Date()) {
     if (!await mieleKV(env).get('miele_token')) return;
     const devices = await mieleRequest(env, '/devices?language=es');
     if (!devices || typeof devices !== 'object' || Array.isArray(devices)) return;
-    const saved = JSON.parse(await env.AUDIT.get('miele_watch') || '{}'), next = {};
+    const mieleRaw = await env.AUDIT.get('miele_watch') || '{}', saved = JSON.parse(mieleRaw), next = {};
     for (const [id, raw] of Object.entries(devices)) {
       if (!raw || typeof raw !== 'object') continue;
       const d = mieleDevice(id, raw);
@@ -724,7 +722,7 @@ async function watchMiele(env, date = new Date()) {
         await notifySchedules(env, '🧺 Miele: programa terminado', d.name + ' ha terminado' + (d.program ? ' el programa ' + d.program : '') + '.', 'miele', { tag: 'miele-end-' + id });
       }
     }
-    await env.AUDIT.put('miele_watch', JSON.stringify(next));
+    if (JSON.stringify(next) !== mieleRaw) await env.AUDIT.put('miele_watch', JSON.stringify(next));
   } catch {}
 }
 const BATTERY_LOW = 20;
