@@ -717,15 +717,20 @@ async function setEco(v) {
   if (modeBusy || refreshing || Object.keys(timers).length) return status('Espera a que termine el cambio anterior.', true);
   modeBusy = true; $('home').disabled = true; $('away').disabled = true;
   const t = v ? 15 : 19;
+  let active = {};
   status('Cambiando modo…');
   try {
     if (!rooms.length) await discover();
+    if (!v) {
+      try { sched = (await api('/sched')).entries || []; schedErr = ''; } catch {}
+      active = activeSchedTemps(sched);
+    }
     await write({ [ECO]: v });
     // The module rewrites every room setpoint about a minute after the mode changes: ours must land
     // after it, and the worker keeps checking for later room updates for a few minutes.
     await new Promise(r => setTimeout(r, 3000));
     const vals = {};
-    for (const r of rooms) vals[r.base + 11] = t;
+    for (const r of rooms) vals[r.base + 11] = active[r.base] ? active[r.base].temp : t;
     await write(vals);
     try { await api('/heating/fix', { method: 'POST', body: JSON.stringify({ temps: vals }) }); }
     catch { logAct('aviso: no pudo programarse la reposición de consignas tras el cambio de modo'); }
@@ -740,9 +745,10 @@ async function setEco(v) {
     const got = await read([ECO, ...Object.keys(vals)]);
     if (Number(got[ECO]) !== v) throw new Error('modo sin confirmar');
     if (Object.entries(vals).some(([id, n]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - n) > 0.05)) throw new Error('temperaturas sin confirmar');
-    eco = v; for (const r of rooms) r.sp = t; render();
-    status((v ? 'Modo ECO' : 'Modo en casa') + ': todas las habitaciones a ' + t + '°');
-    logAct((v ? 'activó ECO' : 'quitó ECO') + ' (todas a ' + t + '°)');
+    eco = v; for (const r of rooms) r.sp = vals[r.base + 11]; render();
+    const byPlan = rooms.filter(r => active[r.base]).map(r => r.name + ' ' + active[r.base].temp + '°').join(', ');
+    status((v ? 'Modo ECO' : 'Modo en casa') + ': todas las habitaciones a ' + t + '°' + (byPlan ? ' salvo ' + byPlan + ' por horario' : ''));
+    logAct((v ? 'activó ECO' : 'quitó ECO') + ' (todas a ' + t + '°' + (byPlan ? ' salvo ' + byPlan + ' por horario' : '') + ')');
   } catch { status('No se pudo confirmar el modo y sus temperaturas. Actualiza para comprobarlo.', true); }
   finally { modeBusy = false; $('home').disabled = false; $('away').disabled = false; }
 }
@@ -2656,6 +2662,21 @@ async function loadHistory() {
   } catch { box.textContent = 'Sin conexión.'; }
 }
 
+// Same rules as the worker's runSchedules: a range that crosses midnight belongs to the day it started.
+function activeSchedTemps(list, date = new Date()) {
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  const g = t => p.find(x => x.type === t).value;
+  const now = g('hour') + ':' + g('minute'), d = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(g('weekday'));
+  const days = s => Array.isArray(s.days) && s.days.length ? s.days : [0, 1, 2, 3, 4, 5, 6];
+  const prev = (d + 6) % 7, out = {};
+  for (const s of list) {
+    if (!s.end || !Number.isFinite(s.temp)) continue;
+    const on = s.time < s.end ? days(s).includes(d) && now >= s.time && now < s.end
+      : (days(s).includes(d) && now >= s.time) || (now < s.end && days(s).includes(prev));
+    if (on) out[s.base] = s;
+  }
+  return out;
+}
 let sched = [], schedErr = 'Cargando horarios…';
 async function loadSched() {
   if (scheduleSaving) return;

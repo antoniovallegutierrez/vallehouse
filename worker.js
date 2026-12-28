@@ -166,18 +166,46 @@ async function writeConfirmed(up, vals, delay = 1000, rounds = 3) {
   if (Object.entries(vals).some(([id, v]) => !Number.isFinite(Number(got[id])) || Math.abs(Number(got[id]) - v) > 0.05)) throw new Error('No se confirmó la temperatura de todas las salas');
 }
 
-async function runSchedules(env) {
-  let up;
+const schedKey = s => [s.time, s.end, s.base, s.temp, daysOf(s).join('')].join('|');
+const HEAT_RETRY_END_MS = 3600000;
+// Aplica el inicio o el fin de unos horarios con la sesión abierta. Devuelve lo hecho para Auditoría.
+async function applySchedules(env, up, sched, starts, ends, now, dow) {
+  const eco = Number((await up.read([23]))['23']) === 1;
+  const temps = {};
+  for (const s of starts) temps[s.base + 11] = s.temp;
+  const stillActive = sched.filter(s => !ends.includes(s) && inRange(s, now, dow));
+  let action, written = null;
+  if (starts.length) {
+    for (const s of ends) if (!(s.base + 11 in temps) && !stillActive.some(a => a.base === s.base)) temps[s.base + 11] = HOME_TEMP;
+    if (eco) { await setMode(up, env, false, temps); action = 'quitó ECO, todas a ' + HOME_TEMP + '° salvo '; }
+    else { await writeConfirmed(up, temps); written = temps; action = ''; }
+    action += starts.map(s => s.name + ' ' + s.temp + '°').join(', ');
+  } else if (!stillActive.length) {
+    if (!eco) await setMode(up, env, true, {});
+    action = 'fin de ' + ends.map(s => s.name).join(', ') + ': activó ECO, todas a 15°';
+  } else {
+    const v = {}; for (const s of ends) if (!stillActive.some(a => a.base === s.base)) v[s.base + 11] = HOME_TEMP;
+    if (Object.keys(v).length) { await writeConfirmed(up, v); written = v; }
+    action = 'fin de ' + ends.map(s => s.name).join(', ') + ': conserva los horarios activos; salas sin otro horario a ' + HOME_TEMP + '°';
+  }
+  return { action, written };
+}
+
+async function runSchedules(env, date = new Date()) {
+  let up, starts = [], ends = [];
   try {
     if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
     const sched = JSON.parse(await env.AUDIT.get('sched') || '[]');
-    const { now, dow } = madridNow();
-    const starts = sched.filter(s => s.time === now && startsOn(s, dow)), ends = sched.filter(s => s.end === now && endsOn(s, dow));
+    const { now, dow } = madridNow(date);
+    starts = sched.filter(s => s.time === now && startsOn(s, dow)); ends = sched.filter(s => s.end === now && endsOn(s, dow));
     // Keep the existing five-minute expiry window, even if the first delayed read already matches.
     const fix = JSON.parse(await env.AUDIT.get('heat_fix') || 'null');
     const expired = fix && Date.now() > Number(fix.at) + 300000;
     if (expired) await env.AUDIT.delete('heat_fix');
     const due = fix && !expired && Date.now() >= Number(fix.at);
+    // Reintentos cada 5 min en minutos sin otro horario ni reposición, para no abrir dos sesiones de Uponor.
+    const retry = !starts.length && !ends.length && !due && Number(now.slice(3)) % 5 === 3 ? JSON.parse(await env.AUDIT.get('heat_retry') || 'null') : null;
+    if (retry) return await retrySchedules(env, sched, retry, now, dow, date.getTime());
     if (!starts.length && !ends.length && !due) return;
     if (due) {
       try {
@@ -190,30 +218,14 @@ async function runSchedules(env) {
         }
       } catch (e) {
         await logAct(env, 'robot', 'error al reponer temperaturas: ' + (e.message || e));
+        await notifySchedules(env, '⚠️ Calefacción: error', 'No se pudieron reponer las temperaturas tras el cambio de modo: ' + (e.message || e) + '. Revisa Uponor.', 'heating', { urgent: true, tag: 'heating-error' });
         if (up) up.close();
         up = null;
       }
     }
     if (starts.length || ends.length) {
       up = up || await uponorSession(env);
-      const eco = Number((await up.read([23]))['23']) === 1;
-      const temps = {};
-      for (const s of starts) temps[s.base + 11] = s.temp;
-      const stillActive = sched.filter(s => !ends.includes(s) && inRange(s, now, dow));
-      let action, written = null;
-      if (starts.length) {
-        for (const s of ends) if (!(s.base + 11 in temps) && !stillActive.some(a => a.base === s.base)) temps[s.base + 11] = HOME_TEMP;
-        if (eco) { await setMode(up, env, false, temps); action = 'quitó ECO, todas a ' + HOME_TEMP + '° salvo '; }
-        else { await writeConfirmed(up, temps); written = temps; action = ''; }
-        action += starts.map(s => s.name + ' ' + s.temp + '°').join(', ');
-      } else if (!stillActive.length) {
-        if (!eco) await setMode(up, env, true, {});
-        action = 'fin de ' + ends.map(s => s.name).join(', ') + ': activó ECO, todas a 15°';
-      } else {
-        const v = {}; for (const s of ends) if (!stillActive.some(a => a.base === s.base)) v[s.base + 11] = HOME_TEMP;
-        if (Object.keys(v).length) { await writeConfirmed(up, v); written = v; }
-        action = 'fin de ' + ends.map(s => s.name).join(', ') + ': conserva los horarios activos; salas sin otro horario a ' + HOME_TEMP + '°';
-      }
+      const { action, written } = await applySchedules(env, up, sched, starts, ends, now, dow);
       if (fix && !expired && written) await env.AUDIT.put('heat_fix', JSON.stringify({ at: fix.at, temps: Object.assign({}, fix.temps, written) }));
       await logAct(env, 'robot', 'horario: ' + action);
       up.close(); up = null;
@@ -221,6 +233,42 @@ async function runSchedules(env) {
     }
   } catch (e) {
     try { await logAct(env, 'robot', 'error al aplicar el horario: ' + (e.message || e)); } catch {}
+    let pending = false;
+    if (starts.length || ends.length) try {
+      const old = JSON.parse(await env.AUDIT.get('heat_retry') || 'null') || { starts: [], ends: [] };
+      const at = date.getTime();
+      const add = (list, items) => [...list.filter(x => !items.some(s => schedKey(s) === x.key)), ...items.map(s => ({ key: schedKey(s), at }))];
+      await env.AUDIT.put('heat_retry', JSON.stringify({ starts: add(old.starts, starts), ends: add(old.ends, ends) }));
+      pending = true;
+    } catch {}
+    await notifySchedules(env, '⚠️ Calefacción: error en el horario', 'No se pudo aplicar el horario: ' + (e.message || e) + '. ' + (pending ? 'Vallehouse lo reintentará cada 5 minutos mientras dure la franja.' : 'Revisa Uponor y la calefacción.'), 'heating', { urgent: true, tag: 'heating-error' });
+  } finally {
+    if (up) up.close();
+  }
+}
+
+async function retrySchedules(env, sched, retry, now, dow, ts) {
+  const byKey = k => sched.find(s => schedKey(s) === k);
+  // Un inicio se reintenta mientras dure su franja; un fin, como mucho una hora.
+  const starts = retry.starts.map(x => byKey(x.key)).filter(s => s && inRange(s, now, dow));
+  const ends = retry.ends.filter(x => ts - x.at < HEAT_RETRY_END_MS).map(x => byKey(x.key)).filter(s => s && !inRange(s, now, dow));
+  if (!starts.length && !ends.length) {
+    await env.AUDIT.delete('heat_retry');
+    const names = [...retry.starts, ...retry.ends].map(x => byKey(x.key)?.name).filter(Boolean);
+    await logAct(env, 'robot', 'horario sin aplicar: se agotó el tiempo de reintento' + (names.length ? ' (' + [...new Set(names)].join(', ') + ')' : ''));
+    await notifySchedules(env, '⚠️ Calefacción: horario no aplicado', 'No se pudo aplicar el horario' + (names.length ? ' de ' + [...new Set(names)].join(', ') : '') + ' a tiempo; Vallehouse deja de reintentarlo. Revisa Uponor.', 'heating', { urgent: true, tag: 'heating-error' });
+    return;
+  }
+  let up;
+  try {
+    up = await uponorSession(env);
+    const { action } = await applySchedules(env, up, sched, starts, ends, now, dow);
+    await env.AUDIT.delete('heat_retry');
+    await logAct(env, 'robot', 'horario aplicado con retraso: ' + action);
+    up.close(); up = null;
+    await notifySchedules(env, '✅ Calefacción: horario aplicado con retraso', 'A las ' + now + ' ' + (starts.length ? 'se ha iniciado: ' : 'se ha finalizado: ') + action + '.', 'heating', { tag: 'heating-error' });
+  } catch {
+    // Sigue pendiente: se reintentará en el siguiente turno sin repetir el aviso de error.
   } finally {
     if (up) up.close();
   }
@@ -484,12 +532,29 @@ async function watchFreezer(env) {
     const saved = JSON.parse(await env.AUDIT.get('freezer_watch') || '{}');
     if (saved.checkedAt <= now && now - saved.checkedAt < 300000) return;
     await env.AUDIT.put('freezer_watch', JSON.stringify({ ...saved, checkedAt: now }));
-    const { meters } = await switchbotMeters(env);
-    const meter = meters.find(m => /congel|freezer/i.test(m.name) && m.cloud) || meters.find(m => m.cloud);
-    if (!meter) return;
-    const state = await switchbotRequest(env, '/devices/' + encodeURIComponent(meter.deviceId) + '/status');
-    const m = meter, t = num(state?.temperature);
-    if (t === null) return;
+    let meter = null, t = null;
+    try {
+      const { meters } = await switchbotMeters(env);
+      meter = meters.find(m => /congel|freezer/i.test(m.name) && m.cloud) || meters.find(m => m.cloud) || null;
+      if (meter) t = num((await switchbotRequest(env, '/devices/' + encodeURIComponent(meter.deviceId) + '/status'))?.temperature);
+    } catch {}
+    if (t === null) {
+      if (!meter && saved.meter == null) return;
+      const since = saved.noDataSince || now;
+      let noDataSent = !!saved.noDataSent;
+      if (!noDataSent && now - since >= 30 * 60000) {
+        noDataSent = true;
+        await logAct(env, 'robot', 'congelador sin datos desde las ' + madridTime(since));
+        await notifySchedules(env, '🧊 Congelador sin datos', 'El termómetro del congelador no envía la temperatura desde las ' + madridTime(since) + '. Revisa el hub de SwitchBot y las pilas del termómetro.', 'freezer', { tag: 'freezer-nodata' });
+      }
+      await env.AUDIT.put('freezer_watch', JSON.stringify({ ...saved, checkedAt: now, noDataSince: since, noDataSent }));
+      return;
+    }
+    if (saved.noDataSent) {
+      await logAct(env, 'robot', 'congelador: vuelven los datos');
+      await notifySchedules(env, 'Congelador: datos recuperados', 'El termómetro del congelador vuelve a enviar la temperatura (' + t.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C).', 'freezer', { tag: 'freezer-nodata' });
+    }
+    const m = meter;
     const txt = t.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C';
     let alarm = !!saved.alarm;
     if (!alarm && t > FREEZER_ALERT) {
@@ -505,6 +570,221 @@ async function watchFreezer(env) {
   } catch {}
 }
 
+const CO2_ALERT = 1000, CO2_OK = 950;
+// Un aviso por habitación hasta que baje de CO2_OK. Si Velux falla se espera una hora: cada inicio de
+// sesión con contraseña manda un correo de seguridad de Velux.
+async function watchCo2(env) {
+  if (!env.VELUX_USER || !env.VELUX_PASS || !env.AUDIT || typeof env.AUDIT.get !== 'function' || typeof env.AUDIT.put !== 'function') return;
+  const now = Date.now();
+  let saved;
+  try {
+    saved = JSON.parse(await env.AUDIT.get('co2_watch') || '{}');
+    if (saved.nextAt > now && saved.nextAt - now <= 3600000) return;
+    await env.AUDIT.put('co2_watch', JSON.stringify({ ...saved, nextAt: now + 300000 }));
+    const high = { ...(saved.high || {}) };
+    const homes = await veluxState(env);
+    try { await trackOnline(env, 'velux', homes.flatMap(h => h.gateways.map(g => ({ id: g.id, name: 'Pasarela de Velux', online: g.online }))), now); } catch {}
+    for (const home of homes) for (const room of home.rooms) {
+      if (room.co2 == null) continue;
+      const key = home.id + ':' + room.id;
+      if (!high[key] && room.co2 > CO2_ALERT) {
+        high[key] = true;
+        await logAct(env, 'robot', 'CO₂ alto en ' + room.name + ': ' + room.co2 + ' ppm');
+        await notifySchedules(env, '🌬️ CO₂ alto: ' + room.name, 'La habitación ' + room.name + ' tiene un CO₂ por encima de ' + CO2_ALERT + ' ppm (' + room.co2 + ' ppm), intenta ventilar.', 'velux', { tag: 'co2-' + room.id });
+      } else if (high[key] && room.co2 < CO2_OK) delete high[key];
+    }
+    await env.AUDIT.put('co2_watch', JSON.stringify({ nextAt: now + 300000, high }));
+  } catch {
+    try { await env.AUDIT.put('co2_watch', JSON.stringify({ ...(saved || {}), nextAt: now + 3600000 })); } catch {}
+  }
+}
+const madridTime = ts => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
+const madridMinute = date => Number(madridNow(date).now.slice(3));
+const auditOk = env => env.AUDIT && typeof env.AUDIT.get === 'function' && typeof env.AUDIT.put === 'function';
+const OFFLINE_MS = 30 * 60000;
+// Lleva la cuenta de aparatos sin conexión de una fuente. Cada fuente usa su propia clave porque las tareas corren a la vez.
+async function trackOnline(env, source, list, now = Date.now()) {
+  const kvKey = 'online_' + source;
+  const down = JSON.parse(await env.AUDIT.get(kvKey) || '{}');
+  for (const d of list) {
+    const k = String(d.id), cur = down[k];
+    if (!d.online) {
+      if (!cur) down[k] = { since: now, name: d.name };
+      else if (!cur.notified && now - cur.since >= OFFLINE_MS) {
+        cur.notified = true;
+        await logAct(env, 'robot', d.name + ' sin conexión desde las ' + madridTime(cur.since));
+        await notifySchedules(env, '📴 Sin conexión: ' + d.name, d.name + ' lleva más de ' + OFFLINE_MS / 60000 + ' minutos sin conexión (desde las ' + madridTime(cur.since) + ').', 'home', { tag: 'offline-' + source + '-' + k });
+      }
+    } else if (cur) {
+      delete down[k];
+      if (cur.notified) {
+        await logAct(env, 'robot', d.name + ' recupera la conexión');
+        await notifySchedules(env, '✅ Conexión recuperada: ' + d.name, d.name + ' vuelve a tener conexión. Estuvo sin conexión desde las ' + madridTime(cur.since) + ' hasta las ' + madridTime(now) + '.', 'home', { tag: 'offline-' + source + '-' + k });
+      }
+    }
+  }
+  await env.AUDIT.put(kvKey, JSON.stringify(down));
+}
+
+const TEDEE_STATES = { 0: 'sin calibrar', 1: 'calibrando', 2: 'sin cerrar con llave', 3: 'cierre parcial', 4: 'abriendo', 5: 'cerrando', 7: 'resbalón recogido', 8: 'recogiendo resbalón', 9: 'estado desconocido', 18: 'actualizando' };
+async function watchDoorNight(env, date = new Date()) {
+  if (!env.TEDEE_KEY || !auditOk(env) || madridNow(date).now !== '23:30') return;
+  try {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(date);
+    if (await env.AUDIT.get('door_night') === day) return;
+    await env.AUDIT.put('door_night', day);
+    for (const lock of await tedeeLocks(env)) {
+      if (!lock.connected || lock.state === 6) continue;
+      const txt = TEDEE_STATES[lock.state] || 'sin cerrar con llave';
+      await logAct(env, 'robot', 'a las 23:30 ' + lock.name + ' no estaba cerrada con llave (' + txt + ')');
+      await notifySchedules(env, '🔓 Puerta sin cerrar con llave', lock.name + ' no está cerrada con llave (' + txt + '). Revisa la puerta.', 'tedee', { tag: 'door-night' });
+    }
+  } catch {}
+}
+
+// Si la mayoría de los Shelly enchufados a la red se desconectan a la vez, probablemente se fue la luz (o internet).
+async function watchPower(env, date = new Date()) {
+  if (!env.SHELLY_HOST || !env.SHELLY_KEY || !auditOk(env) || madridMinute(date) % 5 !== 2) return;
+  try {
+    const now = date.getTime();
+    const d = await shellyFetch(env, '/device/all_status', { form: { show_info: 'true', no_shared: 'true' } });
+    if (!d?.data?.devices_status || typeof d.data.devices_status !== 'object') return;
+    const mains = Object.values(d.data.devices_status).map(s => s && typeof s === 'object' ? shellyParse(s) : null).filter(x => x && x.switches.length && x.battery == null);
+    if (mains.length < 2) return;
+    const off = mains.filter(x => !x.online).length;
+    const saved = JSON.parse(await env.AUDIT.get('power_watch') || '{}');
+    if (off >= Math.max(2, Math.ceil(mains.length * 0.6))) {
+      if (!saved.since) await env.AUDIT.put('power_watch', JSON.stringify({ since: now, off, total: mains.length }));
+    } else if (saved.since) {
+      await env.AUDIT.put('power_watch', '{}');
+      const span = 'entre las ' + madridTime(saved.since) + ' y las ' + madridTime(now);
+      await logAct(env, 'robot', 'posible corte de luz ' + span + ' (' + saved.off + ' de ' + saved.total + ' Shelly sin conexión)');
+      await notifySchedules(env, '⚡ Posible corte de luz', 'Se desconectaron a la vez ' + saved.off + ' de ' + saved.total + ' aparatos Shelly ' + span + '. Pudo ser un corte de luz o de internet; ya han vuelto.', 'home', { tag: 'power' });
+    }
+  } catch {}
+}
+
+async function watchOnline(env, date = new Date()) {
+  if (!auditOk(env) || madridMinute(date) % 10 !== 4) return;
+  const now = date.getTime();
+  if (env.TEDEE_KEY) try { await trackOnline(env, 'tedee', (await tedeeLocks(env)).map(l => ({ id: l.id, name: 'Tedee ' + l.name, online: l.connected })), now); } catch {}
+  if (env.HUE_CLIENT_ID && await mieleKV(env).get('hue_token')) {
+    let online = true;
+    try { online = (await hueState(env)).connected !== false; } catch { online = false; }
+    try { await trackOnline(env, 'hue', [{ id: 'bridge', name: 'Puente de Hue', online }], now); } catch {}
+  }
+}
+
+const COLD_ROOM = 15, COLD_OK = 16;
+// Uponor se revisa aparte y fuera de los minutos con horario, para no abrir dos sesiones a la vez.
+async function watchUponor(env, date = new Date()) {
+  if (!env.UPONOR_ID || !env.UPONOR_PW || !auditOk(env) || madridMinute(date) % 10 !== 6) return;
+  const now = date.getTime();
+  let up;
+  try {
+    const { now: hm, dow } = madridNow(date);
+    const sched = JSON.parse(await env.AUDIT.get('sched') || '[]');
+    if (sched.some(s => (s.time === hm && startsOn(s, dow)) || (s.end === hm && endsOn(s, dow))) || await env.AUDIT.get('heat_fix')) return;
+    let online = true;
+    try { up = await uponorSession(env); } catch (e) { online = e.message === 'login'; }
+    await trackOnline(env, 'uponor', [{ id: 'uponor', name: 'Calefacción Uponor', online }], now);
+    if (!up) return;
+    const bases = await roomBases(up);
+    const v = await up.read(bases.flatMap(b => [b + 25, b + 29]));
+    const saved = JSON.parse(await env.AUDIT.get('cold_watch') || '{}');
+    for (const b of bases) {
+      const t = Number(v[b + 25]), name = String(v[b + 29] || 'Sala').trim();
+      if (!Number.isFinite(t) || t < -30 || t > 60) continue;
+      if (!saved[b] && t < COLD_ROOM) {
+        saved[b] = true;
+        const txt = t.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C';
+        await logAct(env, 'robot', name + ' a ' + txt + ': por debajo de ' + COLD_ROOM + ' °C');
+        await notifySchedules(env, '❄️ Habitación fría: ' + name, 'La habitación ' + name + ' está a ' + txt + ' (por debajo de ' + COLD_ROOM + ' °C). Revisa la calefacción.', 'heating', { tag: 'cold-' + b });
+      } else if (saved[b] && t >= COLD_OK) delete saved[b];
+    }
+    await env.AUDIT.put('cold_watch', JSON.stringify(saved));
+  } catch {
+  } finally { if (up) up.close(); }
+}
+
+// Estado 7 de Miele es «Fin del programa».
+async function watchMiele(env, date = new Date()) {
+  if (!env.MIELE_CLIENT_ID || !env.MIELE_CLIENT_SECRET || !auditOk(env) || madridMinute(date) % 5 !== 3) return;
+  try {
+    if (!await mieleKV(env).get('miele_token')) return;
+    const devices = await mieleRequest(env, '/devices?language=es');
+    if (!devices || typeof devices !== 'object' || Array.isArray(devices)) return;
+    const saved = JSON.parse(await env.AUDIT.get('miele_watch') || '{}'), next = {};
+    for (const [id, raw] of Object.entries(devices)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const d = mieleDevice(id, raw);
+      next[id] = d.statusRaw;
+      if (d.statusRaw === 7 && id in saved && saved[id] !== 7) {
+        await logAct(env, 'robot', d.name + ': programa terminado' + (d.program ? ' (' + d.program + ')' : ''));
+        await notifySchedules(env, '🧺 Miele: programa terminado', d.name + ' ha terminado' + (d.program ? ' el programa ' + d.program : '') + '.', 'miele', { tag: 'miele-end-' + id });
+      }
+    }
+    await env.AUDIT.put('miele_watch', JSON.stringify(next));
+  } catch {}
+}
+const BATTERY_LOW = 20;
+// Revisión diaria a las 10:00 (Madrid). Cada fuente se revisa por separado: si una falla, se conservan sus avisos anteriores.
+async function watchBatteries(env, date = new Date()) {
+  if (!env.AUDIT || typeof env.AUDIT.get !== 'function' || typeof env.AUDIT.put !== 'function') return;
+  if (madridNow(date).now !== '10:00') return;
+  try {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(date);
+    const saved = JSON.parse(await env.AUDIT.get('battery_watch') || '{}');
+    if (saved.day === day) return;
+    await env.AUDIT.put('battery_watch', JSON.stringify({ ...saved, day }));
+    const low = { ...(saved.low || {}) }, fresh = [];
+    const pct = v => v == null ? null : typeof v === 'number' ? v : /^\d+(\.\d+)? %$/.test(String(v)) ? parseFloat(v) : null;
+    const word = v => ['baja', 'muy baja', 'low', 'critical'].includes(String(v || '').toLowerCase());
+    const sources = {
+      tedee: async () => env.TEDEE_KEY ? (await tedeeLocks(env)).filter(l => !l.charging).map(l => ({ id: l.id, name: 'Tedee ' + l.name, level: l.battery })) : [],
+      switchbot: async () => {
+        if (!env.SWITCHBOT_TOKEN || !env.SWITCHBOT_SECRET) return [];
+        const out = [];
+        for (const m of (await switchbotMeters(env)).meters.filter(m => m.cloud)) {
+          const st = await switchbotRequest(env, '/devices/' + encodeURIComponent(m.deviceId) + '/status');
+          out.push({ id: m.deviceId, name: 'SwitchBot ' + m.name, level: num(st?.battery) });
+        }
+        return out;
+      },
+      shelly: async () => env.SHELLY_HOST && env.SHELLY_KEY ? (await shellyDevices(env)).filter(d => d.battery != null).map(d => ({ id: d.id, name: 'Shelly ' + d.name, level: d.battery })) : [],
+      hue: async () => {
+        const h = await hueState(env);
+        return h.connected ? h.devices.filter(d => d.battery).map(d => ({ id: d.id, name: 'Hue ' + d.name, level: d.battery.level, state: d.battery.state })) : [];
+      },
+      velux: async () => {
+        if (!env.VELUX_USER || !env.VELUX_PASS) return [];
+        const out = [];
+        for (const h of await veluxState(env)) {
+          for (const r of h.rooms) if (r.sensor?.battery) out.push({ id: r.sensor.id, name: 'Velux sensor ' + r.name, level: pct(r.sensor.battery), state: r.sensor.battery });
+          for (const s of h.switches) if (s.battery) out.push({ id: s.id, name: 'Velux ' + s.name, level: pct(s.battery), state: s.battery });
+        }
+        return out;
+      }
+    };
+    for (const [src, read] of Object.entries(sources)) {
+      let list;
+      try { list = await read(); } catch { continue; }
+      for (const k of Object.keys(low)) if (k.startsWith(src + ':')) delete low[k];
+      for (const d of list) {
+        const isLow = d.level != null ? d.level < BATTERY_LOW : word(d.state);
+        if (!isLow) continue;
+        const key = src + ':' + d.id, txt = d.level != null ? Math.round(d.level) + ' %' : 'baja';
+        if (!saved.low?.[key]) fresh.push(d.name + ' (' + txt + ')');
+        low[key] = true;
+      }
+    }
+    await env.AUDIT.put('battery_watch', JSON.stringify({ day, low }));
+    if (fresh.length) {
+      await logAct(env, 'robot', 'batería baja: ' + fresh.join(', '));
+      await notifySchedules(env, '🔋 Batería baja', (fresh.length === 1 ? 'Cambia o carga la batería de ' : 'Cambia o carga las baterías de: ') + fresh.join(', ') + '.', 'home', { tag: 'battery-low' });
+    }
+  } catch {}
+}
 // Shelly Cloud: device list from /device/all_status (documented under Real Time Events), names and on/off via the v2 API.
 // The cloud allows about one request per second, hence the pauses between calls.
 function shellyBase(env) {
@@ -2122,6 +2402,8 @@ export default {
         const { temps, update } = await req.json();
         const clean = Object.fromEntries(Object.entries(temps || {}).filter(([id, v]) => /^\d+$/.test(id) && typeof v === 'number' && v >= 5 && v <= 35).slice(0, 48));
         if (!Object.keys(clean).length) return json({ error: 'datos no válidos' }, 400);
+        // Un cambio manual de modo o temperatura manda sobre un horario pendiente de reintento.
+        await env.AUDIT.delete('heat_retry');
         if (update === true) {
           const fix = JSON.parse(await env.AUDIT.get('heat_fix') || 'null');
           if (fix && Date.now() <= Number(fix.at) + 300000) await env.AUDIT.put('heat_fix', JSON.stringify({ at: fix.at, temps: { ...fix.temps, ...clean } }));
@@ -2161,6 +2443,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env), collectTedeeManual(env), watchFreezer(env)]));
+    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env), collectTedeeManual(env), watchFreezer(env), watchCo2(env), watchBatteries(env), watchDoorNight(env), watchPower(env), watchOnline(env), watchUponor(env), watchMiele(env)]));
   }
 };
