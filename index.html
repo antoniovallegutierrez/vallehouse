@@ -285,6 +285,9 @@ input,select{max-width:100%}
 #fzMeter{width:100%;padding:12px;border:1px solid #374151;border-radius:12px;background:#111827;color:#fff;font:inherit;margin:8px 0 16px}
 .fztemp{font-size:64px;font-weight:700;text-align:center;padding:24px 0;color:#93c5fd}
 .edit{font-size:24px;line-height:1;min-width:48px;min-height:48px;padding:8px 12px;border-radius:12px;background:rgba(55,65,81,.85);color:#fff}
+.co2bar{display:flex;flex-wrap:wrap;gap:5px;align-items:center;width:calc(100% - 8px);margin:0 4px 8px;padding:0;border:0;background:none;font:inherit;font-size:11px;color:#94a3b8;text-align:left;cursor:pointer}
+.co2bar .co2i{padding:2px 7px;border-radius:9px;background:rgba(255,255,255,.06);white-space:nowrap}
+.co2bar .ok{color:#86efac}.co2bar .mid{color:#fcd34d}.co2bar .bad{color:#fca5a5}
 .card .fzcard{font-size:30px;font-weight:800;margin-top:6px;color:#93c5fd;letter-spacing:-1px;white-space:nowrap}
 </style></head>
 <body>
@@ -301,6 +304,7 @@ input,select{max-width:100%}
 </form>
 <div id="main" hidden>
   <section id="v_home">
+  <button id="co2Bar" class="co2bar" data-v="velux" hidden></button>
   <h2>Módulos</h2>
   <div class="cards">
     <button class="card" data-v="freezer"><div class="ic"><img src="icons/congelador.png" alt=""></div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
@@ -815,6 +819,24 @@ async function homeStatus() {
       const v = await read(ids);
       dot('heating', ids.some(id => +v[id] > 0) ? 'on' : 'off');
     } catch { dot('heating', null); }
+  })();
+  (async () => {
+    const bar = $('co2Bar');
+    try {
+      const d = await api('/velux');
+      if (!current()) return;
+      const list = (d.homes || []).flatMap(h => h.rooms || []).filter(r => Number.isFinite(r.co2)).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+      bar.replaceChildren();
+      if (!list.length) { bar.hidden = true; return; }
+      const label = document.createElement('span'); label.textContent = 'CO₂'; bar.appendChild(label);
+      for (const r of list) {
+        const i = document.createElement('span');
+        i.className = 'co2i ' + (r.co2 < 800 ? 'ok' : r.co2 < 1000 ? 'mid' : 'bad');
+        i.textContent = r.name + ' ' + Math.round(r.co2);
+        bar.appendChild(i);
+      }
+      bar.hidden = false;
+    } catch (e) { if (e.message !== 'login' && current()) bar.hidden = true; }
   })();
   (async () => {
     try { dot('portal', (await api('/cmode')).active ? 'on' : 'off'); }
@@ -2960,6 +2982,7 @@ $('open').onclick = async () => {
   } catch { status('No se pudo abrir el portal', true); }
   finally { $('open').disabled = false; }
 };
+$('co2Bar').onclick = () => { showView('velux'); loadVelux(); };
 for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   showView(c.dataset.v);
   if (c.dataset.v === 'heating') { refresh(); loadSched(); }
