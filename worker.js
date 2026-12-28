@@ -873,8 +873,8 @@ async function shellyCloudInfo(env, kv) {
     }
     complete = true;
   } catch {}
-  // Retry partial metadata sooner, without repeating cloud requests on every navigation.
-  if (kv) await kv.put('shelly_cloud_info', JSON.stringify(out), { expirationTtl: complete ? 600 : 60 });
+  // Names and rooms rarely change; a long cache keeps the screen's refresh within the daily KV write limit.
+  if (kv) try { await kv.put('shelly_cloud_info', JSON.stringify(out), { expirationTtl: complete ? 3600 : 600 }); } catch {}
   return out;
 }
 async function shellyDevices(env) {
@@ -904,10 +904,10 @@ async function shellyDevices(env) {
     x.room = cloud.rooms[x.id.toLowerCase()] || null;
   }
   if (kv) {
-    if (JSON.stringify(names) !== cachedNames) await kv.put('shelly_names', JSON.stringify(names), { expirationTtl: 86400 });
+    try { if (JSON.stringify(names) !== cachedNames) await kv.put('shelly_names', JSON.stringify(names), { expirationTtl: 86400 }); } catch {}
     const known = {};
     for (const x of devs) if (x.switches.length) known[x.id] = { name: x.name, sw: Object.fromEntries(x.switches.map(s => [s.ch, s.kind])) };
-    await kv.put('shelly_known', JSON.stringify(known));
+    try { if (JSON.stringify(known) !== await kv.get('shelly_known')) await kv.put('shelly_known', JSON.stringify(known)); } catch {}
   }
   return devs.sort((a, b) => a.name.localeCompare(b.name, 'es'));
 }
@@ -1972,7 +1972,7 @@ export default {
         try {
           const devices = await mieleRequest(env, '/devices?language=es');
           if (!devices || typeof devices !== 'object' || Array.isArray(devices)) throw new Error('Lista de Miele no válida');
-          if (want !== 'placa') await kv.put('miele_dev_cache', JSON.stringify({ at: Date.now(), devices }), { expirationTtl: 600 });
+          if (want !== 'placa') try { await kv.put('miele_dev_cache', JSON.stringify({ at: Date.now(), devices }), { expirationTtl: 600 }); } catch {}
           return serve(devices, Date.now(), false);
         } catch (e) {
           if (cached) return serve(cached.devices, cached.at, true);
