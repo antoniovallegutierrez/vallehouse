@@ -1649,9 +1649,34 @@ async function stepOk(req, env, user) {
   if (p.length !== 3 || p[0] !== user || !users(env)[user] || !(+p[1] > Date.now())) return false;
   return p[2] === await tokenSig(env, user, 'step:' + p[0] + '.' + p[1]);
 }
-async function waTakeChallenge(kv, clientDataB64, mode) {
+// Los retos de entrada y de confirmación van firmados y caducan en 5 minutos, sin guardarse en KV:
+// /webauthn/login/start no exige sesión y cada escritura cuenta para el límite diario del plan gratuito.
+const WA_CHALLENGE_MS = 300000;
+async function waMac(env, text) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', enc.encode(env.SESSION_SECRET || env.NUKI_TOKEN + env.UPONOR_PW), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return pushEncode(new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(text))));
+}
+async function waSignedChallenge(env, mode, user = '') {
+  const rand = pushEncode(crypto.getRandomValues(new Uint8Array(16))), exp = Date.now() + WA_CHALLENGE_MS;
+  const mac = await waMac(env, 'wa:' + mode + ':' + user + ':' + rand + ':' + exp);
+  return pushEncode(new TextEncoder().encode(rand + '.' + exp + '.' + mac));
+}
+async function waCheckSigned(env, challenge, mode, user = '') {
+  let parts = [];
+  try { parts = new TextDecoder().decode(pushDecode(challenge)).split('.'); } catch {}
+  const [rand, exp, mac] = parts;
+  const left = Number(exp) - Date.now();
+  if (parts.length !== 3 || !/^\d{13}$/.test(exp) || !(left > 0 && left <= WA_CHALLENGE_MS)) return false;
+  return mac === await waMac(env, 'wa:' + mode + ':' + user + ':' + rand + ':' + exp);
+}
+async function waTakeChallenge(env, kv, clientDataB64, mode, user) {
   let challenge;
   try { challenge = JSON.parse(new TextDecoder().decode(pushDecode(String(clientDataB64 || '')))).challenge; } catch {}
+  if (mode !== 'reg') {
+    if (typeof challenge !== 'string' || challenge.length > 300 || !await waCheckSigned(env, challenge, mode, mode === 'step' ? user || '' : '')) throw new Error('reto caducado; inténtalo de nuevo');
+    return { challenge, ...(mode === 'step' ? { user } : {}) };
+  }
   const st = challenge && typeof challenge === 'string' && challenge.length < 200 ? JSON.parse(await kv.get(waKey('ch', challenge)) || 'null') : null;
   if (!st || st.mode !== mode) throw new Error('reto caducado; inténtalo de nuevo');
   await kv.delete(waKey('ch', challenge));
@@ -1664,7 +1689,7 @@ async function waVerifyAssertion(env, kv, body, mode, expectUser) {
   if (!cred || !users(env)[cred.user]) throw new Error('no activado');
   if (expectUser && cred.user !== expectUser) throw new Error('esta llave es de otro usuario');
   if (body.userHandle && new TextDecoder().decode(pushDecode(String(body.userHandle))) !== cred.user) throw new Error('usuario no coincide');
-  const st = await waTakeChallenge(kv, body.clientDataJSON, mode);
+  const st = await waTakeChallenge(env, kv, body.clientDataJSON, mode, expectUser);
   if (st.user && st.user !== cred.user) throw new Error('usuario no coincide');
   waClientData(body.clientDataJSON, 'webauthn.get', st.challenge, waOrigin(env));
   const auth = pushDecode(String(body.authenticatorData || ''));
@@ -1780,8 +1805,7 @@ export default {
         const body = await req.json().catch(() => ({}));
         const kv = mieleKV(env);
         if (path === '/webauthn/login/start') {
-          const challenge = waChallenge();
-          await kv.put(waKey('ch', challenge), JSON.stringify({ mode: 'auth' }), { expirationTtl: 300 });
+          const challenge = await waSignedChallenge(env, 'auth');
           return json({ challenge, rpId: waRp(env), allowCredentials: [] });
         }
         try {
@@ -1827,7 +1851,7 @@ export default {
           });
         }
         try {
-          const st = await waTakeChallenge(kv, body.clientDataJSON, 'reg');
+          const st = await waTakeChallenge(env, kv, body.clientDataJSON, 'reg');
           const u = st.user;
           if (!users(env)[u]) throw new Error('usuario no válido');
           waClientData(body.clientDataJSON, 'webauthn.create', st.challenge, waOrigin(env));
@@ -1852,8 +1876,7 @@ export default {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
         const kv = mieleKV(env);
         if (path === '/webauthn/step/start') {
-          const challenge = waChallenge();
-          await kv.put(waKey('ch', challenge), JSON.stringify({ mode: 'step', user }), { expirationTtl: 300 });
+          const challenge = await waSignedChallenge(env, 'step', user);
           const ids = JSON.parse(await kv.get(waKey('creds', user)) || '[]');
           return json({ challenge, rpId: waRp(env), allowCredentials: ids.map(id => ({ type: 'public-key', id })) });
         }
@@ -2423,8 +2446,14 @@ export default {
         return json({ ok: true });
       }
       if (path === '/log') {
-        const { action } = await req.json();
-        await logAct(env, user, action || '');
+        const { action } = await req.json().catch(() => ({}));
+        // Solo los mensajes que genera la app; el resto de Auditoría lo escribe el propio Worker.
+        const ok = typeof action === 'string' && action.length <= 400 && (
+          /^cambió [^\n]{1,60} a \d{1,2}\.\d°$/.test(action) ||
+          /^(activó|quitó) ECO \(todas a \d{1,2}°( salvo [^\n]{1,300} por horario)?\)$/.test(action) ||
+          action === 'aviso: no pudo programarse la reposición de consignas tras el cambio de modo');
+        if (!ok) return json({ error: 'registro no permitido' }, 400);
+        await logAct(env, user, action);
         return json({ ok: true });
       }
       if (path === '/audit') {
