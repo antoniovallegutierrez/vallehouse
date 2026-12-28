@@ -290,6 +290,14 @@ input,select{max-width:100%}
 .co2bar .co2i{padding:2px 7px;border-radius:9px;background:rgba(255,255,255,.06);white-space:nowrap}
 .co2bar .ok{color:#86efac}.co2bar .mid{color:#fcd34d}.co2bar .bad{color:#fca5a5}
 .card .fzcard{font-size:30px;font-weight:800;margin-top:6px;color:#93c5fd;letter-spacing:-1px;white-space:nowrap}
+#alarmOverlay{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;text-align:center;background:#7f1d1d;animation:alflash 1s infinite}
+#alarmOverlay>div{padding:24px;max-width:420px}#alarmOverlay h2{font-size:34px;margin:0 0 12px;color:#fff}#alarmOverlay p{color:#fee2e2;font-size:17px}
+#alarmOverlay button{display:block;width:100%;margin:12px 0;padding:16px;border-radius:14px;font-size:18px;font-weight:800}#alarmOverlay .stop{background:#fff;color:#991b1b}#alarmOverlay .mute{background:rgba(0,0,0,.35);color:#fff}
+@keyframes alflash{0%,100%{background:#7f1d1d}50%{background:#dc2626}}
+.orb.alarm{background:radial-gradient(circle at 30% 25%,#f87171,#991b1b);animation:pulse 2s infinite}
+#ncTable{overflow-x:auto}#ncTable table{width:100%;border-collapse:collapse;font-size:14px}#ncTable th,#ncTable td{padding:8px 4px;border-bottom:1px solid #ffffff1a;text-align:center}#ncTable td:first-child,#ncTable th:first-child{text-align:left}
+#ncTable th{font-weight:700;text-transform:capitalize}#ncTable input{width:22px;height:22px}#ncTable .req td:first-child{font-weight:700}#ncTable button{padding:6px 8px;font-size:12px;border-radius:8px}
+#acDays .acrow{display:flex;align-items:center;gap:8px;margin:8px 0}#acDays .acrow label{flex:0 0 92px;display:flex;align-items:center;gap:6px;font-weight:700}#acDays input[type=time]{flex:1;min-width:0}
 </style></head>
 <body>
 <h1><img src="icon.png?v=2" alt="">Valle's House <button class="small" id="back" hidden>‹ Inicio</button><button class="small" id="refresh" hidden>↻</button></h1>
@@ -311,6 +319,7 @@ input,select{max-width:100%}
     <button class="card" data-v="freezer"><div class="ic"><img src="icons/congelador.png" alt=""></div><div class="t">Temperatura congelador</div><div class="fzcard" id="fzCard">—</div></button>
     <button class="card" data-v="placa"><div class="ic"><img src="icons/placa.png" alt=""></div><div class="t">Placa inducción</div><div class="placaState" id="placaState">—</div></button>
     <button class="card" data-v="portal"><span class="dot" hidden></span><div class="ic"><img src="icons/telefonillo.png" alt=""></div><div class="t">Telefonillo</div><div class="d">Portal y modo continuo</div></button>
+    <button class="card" data-v="alarm"><span class="dot" hidden></span><div class="ic"><img src="icons/alarma.svg" alt=""></div><div class="t">Alarma</div><div class="d" id="alCard">Puerta de entrada</div></button>
     <button class="card" data-v="tedee"><div class="ic"><img src="icons/tedee.svg" alt=""></div><div class="t">Tedee</div><div class="d">Cerradura y batería</div></button>
     <button class="card" data-v="heating"><span class="dot" hidden></span><div class="ic"><img src="icons/calefaccion.png" alt=""></div><div class="t">Calefacción</div><div class="d">Temperaturas y horarios</div></button>
     <button class="card" data-v="switchbot"><div class="ic"><img src="icons/aire.png" alt=""></div><div class="t">Aire acondicionado</div><div class="d">Calor o frío Daikin</div></button>
@@ -331,7 +340,31 @@ input,select{max-width:100%}
   <div class="cards">
     <button class="card" data-v="audit"><div class="ic"><img src="icons/auditoria.png" alt=""></div><div class="t">Auditoría</div><div class="d">Registro de cambios</div></button>
     <button class="card" data-v="access"><div class="ic"><img src="icons/admin.png" alt=""></div><div class="t">Accesos</div><div class="d">Aparatos e invitaciones</div></button>
+    <button class="card" data-v="alarmcfg"><div class="ic"><img src="icons/alarma.svg" alt=""></div><div class="t">Alarma</div><div class="d">Horario por día</div></button>
+    <button class="card" data-v="notifycfg"><div class="ic"><img src="icons/notificaciones.png" alt=""></div><div class="t">Notificaciones</div><div class="d">Qué recibe cada usuario</div></button>
   </div>
+  </section>
+  <section id="v_alarm" hidden>
+  <h2>Alarma</h2>
+  <div class="alog" id="alState" role="status" aria-live="polite">Consultando…</div>
+  <div class="bigbtns">
+    <button id="alOn" class="orb off"><span class="oi">🛡️</span><span>Activar ahora</span></button>
+    <button id="alOff" class="orb off"><span class="oi">💤</span><span>Desactivar</span></button>
+  </div>
+  <div id="alSched"></div>
+  <div class="alog note">Con la alarma activa, si la cerradura Tedee se desbloquea o se abre de cualquier forma, llega un aviso urgente a todos los móviles cada minuto durante 30 minutos o hasta que alguien la pare. Con la app abierta suena una sirena. «Desactivar» dura hasta que termina el horario en curso, y todos reciben un aviso de quién la desactivó o la paró. Para recibir el aviso en modo descanso, añade Vallehouse a las apps permitidas en Ajustes › Enfoque.</div>
+  </section>
+  <section id="v_notifycfg" hidden>
+  <h2>Notificaciones por usuario</h2>
+  <div id="ncTable">Cargando…</div>
+  <button id="ncSave">Guardar</button>
+  <div class="alog note">Marca qué avisos recibe cada persona en sus móviles. «Probar» envía un aviso de prueba a todos los móviles de esa persona que tengan las notificaciones activadas. La alarma y el telefonillo tienen que llegar al menos a una persona.</div>
+  </section>
+  <section id="v_alarmcfg" hidden>
+  <h2>Horario de la alarma</h2>
+  <div id="acDays"></div>
+  <button id="acSave">Guardar horario</button>
+  <div class="alog note">Si la hora de fin es anterior a la de inicio, la alarma sigue activa hasta esa hora del día siguiente.</div>
   </section>
   <section id="v_google" hidden>
   <h2>Google Home</h2>
@@ -514,6 +547,6 @@ input,select{max-width:100%}
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

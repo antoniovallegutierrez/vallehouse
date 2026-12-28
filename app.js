@@ -245,12 +245,15 @@ async function setEco(v) {
 }
 function showView(v) {
   if (v !== view) for (const c of apiStreams) c.abort();
-  if ((v === 'admin' || v === 'audit' || v === 'access') && session()?.user !== 'antonio') v = 'home';
+  if ((v === 'admin' || v === 'audit' || v === 'access' || v === 'alarmcfg' || v === 'notifycfg') && session()?.user !== 'antonio') v = 'home';
   if (v !== 'heating' && !scheduleSaving) { $('schedForm').hidden = true; scEditing = null; }
   if (v !== 'portal' && !scheduleSaving) { $('cmForm').hidden = true; cmEditing = null; }
   view = v;
   $('v_home').hidden = v !== 'home';
   $('v_admin').hidden = v !== 'admin';
+  $('v_alarm').hidden = v !== 'alarm';
+  $('v_alarmcfg').hidden = v !== 'alarmcfg';
+  $('v_notifycfg').hidden = v !== 'notifycfg';
   $('v_google').hidden = v !== 'google';
   $('v_heating').hidden = v !== 'heating';
   $('v_portal').hidden = v !== 'portal';
@@ -396,7 +399,7 @@ function showMain() {
   $('login').hidden = true; $('main').hidden = false; showView('home'); status('');
   const s = session();
   $('cardadmin').hidden = !s || s.user !== 'antonio';
-  homeStatus();
+  homeStatus(); loadAlarm();
 }
 
 function logAct(a) {
@@ -405,7 +408,7 @@ function logAct(a) {
 }
 
 let stepTok = null, stepWait = null, inviteCode = null;
-const needsStep = (path, opts) => path === '/open' || path === '/audit' || path.startsWith('/admin/') || path === '/tedee/action' || (path === '/cmode' && opts.method === 'POST');
+const needsStep = (path, opts) => (path === '/alarm' && opts.method === 'POST') || path === '/open' || path === '/audit' || path.startsWith('/admin/') || path === '/tedee/action' || (path === '/cmode' && opts.method === 'POST');
 function deviceLabel() {
   const ua = navigator.userAgent;
   const d = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Aparato';
@@ -2480,6 +2483,9 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'smoke') loadSmoke();
   if (c.dataset.v === 'portal') { loadCm(); loadCmSched(); loadHistory(); }
   if (c.dataset.v === 'tedee') loadTedee();
+  if (c.dataset.v === 'alarm') loadAlarm();
+  if (c.dataset.v === 'alarmcfg') loadAlarmCfg();
+  if (c.dataset.v === 'notifycfg') loadNotifyCfg();
   if (c.dataset.v === 'switchbot' || c.dataset.v === 'awning') loadBots();
   if (c.dataset.v === 'shelly' || c.dataset.v === 'lights') loadShelly();
   if (c.dataset.v === 'lights') loadHue();
@@ -2541,6 +2547,151 @@ setInterval(() => { if (view === 'velux' && !document.hidden && session() && !vx
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
 setInterval(() => { if (view === 'tedee' && !document.hidden && session()) loadTedee(); }, 60000);
 setInterval(() => { if (mieleView(view) && !document.hidden && session() && !$('v_' + view).querySelector('details[open]') && !$('v_' + view).contains(document.activeElement)) loadMiele(); }, 60000);
+// ── Admin › Notificaciones
+let ncData = null;
+async function loadNotifyCfg() {
+  $('ncTable').textContent = 'Cargando…';
+  try {
+    ncData = await api('/admin/notify');
+    const t = document.createElement('table');
+    const head = t.createTHead().insertRow();
+    head.appendChild(document.createElement('th')).textContent = 'Aviso';
+    for (const u of ncData.users) head.appendChild(document.createElement('th')).textContent = u;
+    const body = t.createTBody();
+    for (const [id, label] of ncData.cats) {
+      const row = body.insertRow(); if (ncData.required.includes(id)) row.className = 'req';
+      row.insertCell().textContent = label;
+      for (const u of ncData.users) {
+        const box = document.createElement('input'); box.type = 'checkbox';
+        box.dataset.u = u; box.dataset.c = id; box.checked = !ncData.off[u]?.includes(id);
+        box.setAttribute('aria-label', label + ' para ' + u);
+        row.insertCell().appendChild(box);
+      }
+    }
+    const test = body.insertRow(); test.insertCell().textContent = 'Aviso de prueba';
+    for (const u of ncData.users) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = 'Probar';
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const { sent } = await api('/admin/notify/test', { method: 'POST', body: JSON.stringify({ user: u }) });
+          status(sent ? 'Aviso de prueba enviado a ' + sent + (sent === 1 ? ' móvil' : ' móviles') + ' de ' + u + '.' : u + ' no tiene ningún móvil con las notificaciones activadas en Vallehouse.', !sent);
+        } catch (e) { if (e.message !== 'login') status('No se pudo enviar la prueba: ' + e.message, true); }
+        finally { b.disabled = false; }
+      };
+      test.insertCell().appendChild(b);
+    }
+    $('ncTable').textContent = ''; $('ncTable').appendChild(t);
+  } catch (e) { if (e.message !== 'login') $('ncTable').textContent = 'No se pudo cargar: ' + e.message; }
+}
+$('ncSave').onclick = async () => {
+  if (!ncData) return;
+  const off = Object.fromEntries(ncData.users.map(u => [u, []]));
+  for (const b of $('ncTable').querySelectorAll('input[type=checkbox]')) if (!b.checked) off[b.dataset.u].push(b.dataset.c);
+  const lost = ncData.required.filter(c => ncData.users.every(u => off[u].includes(c)));
+  if (lost.length) return status('Al menos una persona tiene que recibir: ' + lost.map(c => ncData.cats.find(x => x[0] === c)[1]).join(' y ') + '.', true);
+  $('ncSave').disabled = true;
+  try { await api('/admin/notify', { method: 'POST', body: JSON.stringify({ off }) }); status('Notificaciones guardadas.'); }
+  catch (e) { if (e.message !== 'login') status('No se pudo guardar: ' + e.message, true); }
+  finally { $('ncSave').disabled = false; }
+};
+// ── Alarma
+const AL_DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+let alData = null, alBusy = false, alCtx = null, alNodes = null, alMuted = null;
+function alTime(ts) { return new Date(ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }); }
+// iPhone only lets sound start after a tap, so a tap while the alarm is on prepares the siren.
+// Only then: claiming the audio session would stop music playing in other apps.
+document.addEventListener('pointerdown', () => {
+  if (!alData?.armed && !alData?.sounding) return;
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    if (!alCtx) alCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (alCtx.state === 'suspended') alCtx.resume();
+  } catch {}
+  if (alData?.sounding && alMuted !== alData.trig?.at) sirenStart();
+}, true);
+function sirenStart() {
+  if (!alCtx || alNodes) return;
+  try {
+    const o = alCtx.createOscillator(), g = alCtx.createGain(), lfo = alCtx.createOscillator(), lg = alCtx.createGain();
+    o.type = 'square'; o.frequency.value = 950; lfo.frequency.value = 1.6; lg.gain.value = 450; g.gain.value = 1;
+    lfo.connect(lg).connect(o.frequency); o.connect(g).connect(alCtx.destination);
+    o.start(); lfo.start(); alNodes = [o, lfo];
+  } catch {}
+}
+function sirenStop() { for (const n of alNodes || []) try { n.stop(); } catch {} alNodes = null; }
+function alarmOverlay() {
+  const on = !!alData?.sounding;
+  let box = $('alarmOverlay');
+  if (!on) { if (box) box.remove(); sirenStop(); return; }
+  if (!box) {
+    box = document.createElement('div'); box.id = 'alarmOverlay';
+    box.innerHTML = '<div><h2>🚨 ALARMA</h2><p id="alOvText"></p><button type="button" class="stop">Parar alarma</button><button type="button" class="mute">Silenciar este móvil</button></div>';
+    box.querySelector('.stop').onclick = () => alarmAction('stop');
+    box.querySelector('.mute').onclick = () => { alMuted = alData?.trig?.at; sirenStop(); };
+    document.body.appendChild(box);
+  }
+  const t = alData.trig;
+  $('alOvText').textContent = 'Tedee ' + t.lock + ': ' + t.what + (t.by ? ' por ' + t.by : '') + ' a las ' + alTime(t.at) + '.';
+  if (alMuted !== t.at) sirenStart();
+}
+function renderAlarm() {
+  const d = alData; if (!d) return;
+  const t = d.trig;
+  $('alState').textContent = d.sounding ? '🚨 ¡Alarma sonando! ' + t.what + ' a las ' + alTime(t.at)
+    : (d.armed ? '🛡️ Activada' : '💤 Desactivada') + (d.mode === 'on' ? ' (a mano)' : d.mode === 'off' ? ' hasta que termine el horario' : d.armed ? ' por horario' : '')
+      + (t ? '. Último aviso: ' + t.what + (t.by ? ' por ' + t.by : '') + ', ' + new Date(t.at).toLocaleString('es-ES', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+  $('alOn').disabled = alBusy || d.armed; $('alOff').disabled = alBusy || !d.armed;
+  $('alOn').className = 'orb ' + (d.armed ? 'on' : 'off'); $('alOff').className = 'orb off';
+  const on = d.days.map((x, i) => x.on ? AL_DAYS[i].slice(0, 3) + ' ' + x.start + '–' + x.end : null).filter(Boolean);
+  $('alSched').className = 'alog'; $('alSched').textContent = on.length ? 'Horario: ' + on.join(' · ') : 'Sin horario. Antonio puede ponerlo en Admin › Alarma.';
+  const card = $('alCard'); if (card) card.textContent = d.sounding ? '¡Sonando!' : d.armed ? 'Activada' : 'Desactivada';
+  setDot('alarm', d.sounding ? 'alarm' : d.armed ? 'on' : 'off');
+  alarmOverlay();
+}
+async function loadAlarm() {
+  if (!session()) return;
+  try { alData = await api('/alarm'); renderAlarm(); }
+  catch (e) { if (e.message !== 'login' && view === 'alarm') $('alState').textContent = 'No se pudo consultar la alarma: ' + e.message; }
+}
+async function alarmAction(action) {
+  if (alBusy) return;
+  alBusy = true; renderAlarm();
+  try {
+    alData = await api('/alarm', { method: 'POST', body: JSON.stringify({ action }) });
+    status(action === 'on' ? 'Alarma activada. Empieza a vigilar en menos de 1 minuto.' : action === 'stop' ? 'Alarma parada y desactivada hasta que termine el horario.' : 'Alarma desactivada hasta que termine el horario.');
+  } catch (e) { if (e.message !== 'login') status('No se pudo cambiar la alarma: ' + e.message, true); }
+  finally { alBusy = false; renderAlarm(); }
+}
+$('alOn').onclick = () => alarmAction('on');
+$('alOff').onclick = () => alarmAction('off');
+async function loadAlarmCfg() {
+  $('acDays').textContent = 'Cargando…';
+  try {
+    const { days } = await api('/admin/alarm');
+    $('acDays').textContent = '';
+    days.forEach((d, i) => {
+      const row = document.createElement('div'); row.className = 'acrow';
+      row.innerHTML = '<label><input type="checkbox"> <span></span></label><input type="time" class="s"><input type="time" class="e">';
+      row.querySelector('span').textContent = AL_DAYS[i];
+      row.querySelector('input[type=checkbox]').checked = d.on;
+      row.querySelector('.s').value = d.start; row.querySelector('.e').value = d.end;
+      $('acDays').appendChild(row);
+    });
+  } catch (e) { if (e.message !== 'login') $('acDays').textContent = 'No se pudo cargar: ' + e.message; }
+}
+$('acSave').onclick = async () => {
+  const rows = [...$('acDays').querySelectorAll('.acrow')];
+  if (rows.length !== 7) return;
+  const days = rows.map(r => ({ on: r.querySelector('input[type=checkbox]').checked, start: r.querySelector('.s').value, end: r.querySelector('.e').value }));
+  if (days.some(d => d.on && (!d.start || !d.end || d.start === d.end))) return status('Revisa las horas: inicio y fin no pueden estar vacías ni ser iguales.', true);
+  $('acSave').disabled = true;
+  try { await api('/admin/alarm', { method: 'POST', body: JSON.stringify({ days }) }); status('Horario de la alarma guardado.'); }
+  catch (e) { if (e.message !== 'login') status('No se pudo guardar: ' + e.message, true); }
+  finally { $('acSave').disabled = false; }
+};
+setInterval(() => { if (!document.hidden && session()) loadAlarm(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && session()) loadAlarm(); });
 creds() && session() ? showMain() : showLogin();
 checkAppVersion();
 // Someone holding an unlocked phone must not be able to use an open session, so the app locks when opened or after a minute away.
@@ -2566,4 +2717,5 @@ if (creds() && session()) {
   if (mieleView(target)) { showView(target); loadMiele(); }
   if (target === 'google') { showView(target); loadGoogle(); }
   if (target === 'smoke') { showView(target); loadSmoke(); }
+  if (target === 'alarm') { showView(target); loadAlarm(); }
 }

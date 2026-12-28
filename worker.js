@@ -16,12 +16,12 @@ if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWo
       icon: new URL('icon.png', self.registration.scope).href,
       tag: String(d.tag || 'vallehouse').slice(0, 100),
       requireInteraction: d.urgent === true, renotify: d.urgent === true, vibrate: d.urgent === true ? [300, 150, 300, 150, 300] : undefined,
-      data: { view: d.view === 'portal' ? 'portal' : 'heating' }
+      data: { view: ['portal', 'alarm', 'placa'].includes(d.view) ? d.view : 'heating' }
     }));
   });
   self.addEventListener('notificationclick', event => {
     event.notification.close();
-    const view = event.notification.data?.view === 'portal' ? 'portal' : 'heating';
+    const view = ['portal', 'alarm', 'placa'].includes(event.notification.data?.view) ? event.notification.data.view : 'heating';
     const url = self.registration.scope + '?v=' + view;
     event.waitUntil((async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -218,7 +218,7 @@ async function runSchedules(env, date = new Date()) {
         }
       } catch (e) {
         await logAct(env, 'robot', 'error al reponer temperaturas: ' + (e.message || e));
-        await notifySchedules(env, '⚠️ Calefacción: error', 'No se pudieron reponer las temperaturas tras el cambio de modo: ' + (e.message || e) + '. Revisa Uponor.', 'heating', { urgent: true, tag: 'heating-error' });
+        await notifySchedules(env, '⚠️ Calefacción: error', 'No se pudieron reponer las temperaturas tras el cambio de modo: ' + (e.message || e) + '. Revisa Uponor.', 'heating', { cat: 'heatErr', urgent: true, tag: 'heating-error' });
         if (up) up.close();
         up = null;
       }
@@ -229,7 +229,7 @@ async function runSchedules(env, date = new Date()) {
       if (fix && !expired && written) await env.AUDIT.put('heat_fix', JSON.stringify({ at: fix.at, temps: Object.assign({}, fix.temps, written) }));
       await logAct(env, 'robot', 'horario: ' + action);
       up.close(); up = null;
-      await notifySchedules(env, 'Calefacción programada', (starts.length ? 'Se ha iniciado: ' : 'Se ha finalizado: ') + action + (starts.length && ends.length ? '. Finaliza también: ' + ends.map(s => s.name).join(', ') : ''), 'heating');
+      await notifySchedules(env, 'Calefacción programada', (starts.length ? 'Se ha iniciado: ' : 'Se ha finalizado: ') + action + (starts.length && ends.length ? '. Finaliza también: ' + ends.map(s => s.name).join(', ') : ''), 'heating', { cat: 'heatSched' });
     }
   } catch (e) {
     try { await logAct(env, 'robot', 'error al aplicar el horario: ' + (e.message || e)); } catch {}
@@ -241,7 +241,7 @@ async function runSchedules(env, date = new Date()) {
       await env.AUDIT.put('heat_retry', JSON.stringify({ starts: add(old.starts, starts), ends: add(old.ends, ends) }));
       pending = true;
     } catch {}
-    await notifySchedules(env, '⚠️ Calefacción: error en el horario', 'No se pudo aplicar el horario: ' + (e.message || e) + '. ' + (pending ? 'Vallehouse lo reintentará cada 5 minutos mientras dure la franja.' : 'Revisa Uponor y la calefacción.'), 'heating', { urgent: true, tag: 'heating-error' });
+    await notifySchedules(env, '⚠️ Calefacción: error en el horario', 'No se pudo aplicar el horario: ' + (e.message || e) + '. ' + (pending ? 'Vallehouse lo reintentará cada 5 minutos mientras dure la franja.' : 'Revisa Uponor y la calefacción.'), 'heating', { cat: 'heatErr', urgent: true, tag: 'heating-error' });
   } finally {
     if (up) up.close();
   }
@@ -256,7 +256,7 @@ async function retrySchedules(env, sched, retry, now, dow, ts) {
     await env.AUDIT.delete('heat_retry');
     const names = [...retry.starts, ...retry.ends].map(x => byKey(x.key)?.name).filter(Boolean);
     await logAct(env, 'robot', 'horario sin aplicar: se agotó el tiempo de reintento' + (names.length ? ' (' + [...new Set(names)].join(', ') + ')' : ''));
-    await notifySchedules(env, '⚠️ Calefacción: horario no aplicado', 'No se pudo aplicar el horario' + (names.length ? ' de ' + [...new Set(names)].join(', ') : '') + ' a tiempo; Vallehouse deja de reintentarlo. Revisa Uponor.', 'heating', { urgent: true, tag: 'heating-error' });
+    await notifySchedules(env, '⚠️ Calefacción: horario no aplicado', 'No se pudo aplicar el horario' + (names.length ? ' de ' + [...new Set(names)].join(', ') : '') + ' a tiempo; Vallehouse deja de reintentarlo. Revisa Uponor.', 'heating', { cat: 'heatErr', urgent: true, tag: 'heating-error' });
     return;
   }
   let up;
@@ -266,7 +266,7 @@ async function retrySchedules(env, sched, retry, now, dow, ts) {
     await env.AUDIT.delete('heat_retry');
     await logAct(env, 'robot', 'horario aplicado con retraso: ' + action);
     up.close(); up = null;
-    await notifySchedules(env, '✅ Calefacción: horario aplicado con retraso', 'A las ' + now + ' ' + (starts.length ? 'se ha iniciado: ' : 'se ha finalizado: ') + action + '.', 'heating', { tag: 'heating-error' });
+    await notifySchedules(env, '✅ Calefacción: horario aplicado con retraso', 'A las ' + now + ' ' + (starts.length ? 'se ha iniciado: ' : 'se ha finalizado: ') + action + '.', 'heating', { cat: 'heatErr', tag: 'heating-error' });
   } catch {
     // Sigue pendiente: se reintentará en el siguiente turno sin repetir el aviso de error.
   } finally {
@@ -305,7 +305,7 @@ async function runCmSchedules(env) {
     }
     const text = (on ? 'Se ha iniciado un horario: modo continuo activado. ' : '') +
       (end ? 'Se ha finalizado un horario: ' + (off && !on ? 'modo continuo desactivado.' : 'el modo continuo sigue activo porque hay otro horario.') : '');
-    await notifySchedules(env, 'Telefonillo programado', text, 'portal');
+    await notifySchedules(env, 'Telefonillo programado', text, 'portal', { cat: 'portalSched' });
   } catch (e) {
     try { await logAct(env, 'robot', 'error en horario del modo continuo: ' + (e.message || e)); } catch {}
   }
@@ -332,7 +332,7 @@ async function watchRing(env) {
         if (Date.now() - Date.parse(ts) < 120000) {
           await logAct(env, 'robot', 'llamada al telefonillo', ts);
           const body = op.state && op.state.mode === 3 ? 'Tienes activado el modo continuo' : 'Toca para abrir el portal desde la app.';
-          await notifySchedules(env, '🔔 Llaman al telefonillo', body, 'portal', { ttl: 60, urgency: 'high', tag: 'ring-' + ts, urgent: true });
+          await notifySchedules(env, '🔔 Llaman al telefonillo', body, 'portal', { cat: 'ring', ttl: 60, urgency: 'high', tag: 'ring-' + ts, urgent: true });
         }
       }
     } catch (e) { if (/ 429/.test(e.message)) break; }
@@ -543,14 +543,14 @@ async function watchFreezer(env) {
       if (!noDataSent && now - since >= 30 * 60000) {
         noDataSent = true;
         await logAct(env, 'robot', 'congelador sin datos desde las ' + madridTime(since));
-        await notifySchedules(env, '🧊 Congelador sin datos', 'El termómetro del congelador no envía la temperatura desde las ' + madridTime(since) + '. Revisa el hub de SwitchBot y las pilas del termómetro.', 'freezer', { tag: 'freezer-nodata' });
+        await notifySchedules(env, '🧊 Congelador sin datos', 'El termómetro del congelador no envía la temperatura desde las ' + madridTime(since) + '. Revisa el hub de SwitchBot y las pilas del termómetro.', 'freezer', { cat: 'freezer', tag: 'freezer-nodata' });
       }
       if (saved.noDataSince !== since || !!saved.noDataSent !== noDataSent) await env.AUDIT.put('freezer_watch', JSON.stringify({ ...saved, noDataSince: since, noDataSent }));
       return;
     }
     if (saved.noDataSent) {
       await logAct(env, 'robot', 'congelador: vuelven los datos');
-      await notifySchedules(env, 'Congelador: datos recuperados', 'El termómetro del congelador vuelve a enviar la temperatura (' + t.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C).', 'freezer', { tag: 'freezer-nodata' });
+      await notifySchedules(env, 'Congelador: datos recuperados', 'El termómetro del congelador vuelve a enviar la temperatura (' + t.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C).', 'freezer', { cat: 'freezer', tag: 'freezer-nodata' });
     }
     const m = meter;
     const txt = t.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C';
@@ -558,11 +558,11 @@ async function watchFreezer(env) {
     if (!alarm && t > FREEZER_ALERT) {
       alarm = true;
       await logAct(env, 'robot', 'congelador a ' + txt + ': supera ' + FREEZER_ALERT + ' °C');
-      await notifySchedules(env, '🧊 Congelador: temperatura alta', m.name + ' está a ' + txt + ' (límite ' + FREEZER_ALERT + ' °C). Revisa la puerta y la corriente.', 'freezer', { urgency: 'high', tag: 'freezer-alarm', urgent: true });
+      await notifySchedules(env, '🧊 Congelador: temperatura alta', m.name + ' está a ' + txt + ' (límite ' + FREEZER_ALERT + ' °C). Revisa la puerta y la corriente.', 'freezer', { cat: 'freezer', urgency: 'high', tag: 'freezer-alarm', urgent: true });
     } else if (alarm && t <= FREEZER_OK) {
       alarm = false;
       await logAct(env, 'robot', 'congelador recuperado: ' + txt);
-      await notifySchedules(env, 'Congelador: temperatura normal', m.name + ' vuelve a estar a ' + txt + '.', 'freezer', { tag: 'freezer-alarm' });
+      await notifySchedules(env, 'Congelador: temperatura normal', m.name + ' vuelve a estar a ' + txt + '.', 'freezer', { cat: 'freezer', tag: 'freezer-alarm' });
     }
     if (!!saved.alarm !== alarm || saved.meter !== meter.deviceId || saved.noDataSince != null) await env.AUDIT.put('freezer_watch', JSON.stringify({ alarm, meter: meter.deviceId }));
   } catch {}
@@ -588,7 +588,7 @@ async function watchCo2(env, date = new Date()) {
       if (!high[key] && room.co2 > CO2_ALERT) {
         high[key] = true;
         await logAct(env, 'robot', 'CO₂ alto en ' + room.name + ': ' + room.co2 + ' ppm');
-        await notifySchedules(env, '🌬️ CO₂ alto: ' + room.name, 'La habitación ' + room.name + ' tiene un CO₂ por encima de ' + CO2_ALERT + ' ppm (' + room.co2 + ' ppm), intenta ventilar.', 'velux', { tag: 'co2-' + room.id });
+        await notifySchedules(env, '🌬️ CO₂ alto: ' + room.name, 'La habitación ' + room.name + ' tiene un CO₂ por encima de ' + CO2_ALERT + ' ppm (' + room.co2 + ' ppm), intenta ventilar.', 'velux', { cat: 'co2', tag: 'co2-' + room.id });
       } else if (high[key] && room.co2 < CO2_OK) delete high[key];
     }
     if (saved.failUntil || JSON.stringify(high) !== JSON.stringify(saved.high || {})) await env.AUDIT.put('co2_watch', JSON.stringify({ high }));
@@ -599,6 +599,105 @@ async function watchCo2(env, date = new Date()) {
 const madridTime = ts => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
 const madridMinute = date => Number(madridNow(date).now.slice(3));
 const auditOk = env => env.AUDIT && typeof env.AUDIT.get === 'function' && typeof env.AUDIT.put === 'function';
+// ── Alarma: vigila la cerradura Tedee de la entrada dentro del horario de Admin › Alarma.
+// alarm_cfg y alarm_mode los escribe la app; alarm_state solo el cron, para que no se pisen.
+const ALARM_OPEN = [2, 3, 4, 7, 8];
+const ALARM_OPEN_EVENTS = TEDEE_GROUPS.filter(g => g[1] === 'desbloqueada' || g[1] === 'resbalón recogido').flatMap(g => g[0]);
+const ALARM_RING_MS = 30 * 60000;
+const ALARM_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const ALARM_STATES = { 2: 'desbloqueada', 3: 'cierre parcial', 4: 'desbloqueándose', 7: 'resbalón recogido', 8: 'recogiendo el resbalón' };
+// Index 0 is Monday.
+function alarmDays(days) {
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = Array.isArray(days) ? days[i] : null;
+    const ok = !!d && ALARM_HM.test(d.start || '') && ALARM_HM.test(d.end || '') && d.start !== d.end;
+    return { on: ok && d.on === true, start: ok ? d.start : '23:00', end: ok ? d.end : '07:00' };
+  });
+}
+const hmMinutes = s => +s.slice(0, 2) * 60 + +s.slice(3);
+// A period whose end is earlier than its start continues into the next day.
+function alarmScheduled(days, date = new Date()) {
+  const { now, dow } = madridNow(date), m = hmMinutes(now), today = (dow + 6) % 7;
+  const t = days[today], y = days[(today + 6) % 7];
+  if (t.on) { const s = hmMinutes(t.start), e = hmMinutes(t.end); if (s < e ? m >= s && m < e : m >= s) return true; }
+  if (y.on) { const s = hmMinutes(y.start), e = hmMinutes(y.end); if (s > e && m < e) return true; }
+  return false;
+}
+const alarmArmed = (mode, days, date) => mode.mode === 'on' || (mode.mode !== 'off' && alarmScheduled(days, date));
+const alarmSounding = (st, mode, now = Date.now()) => !!(st.trig && mode.stopped !== st.trig.at && now - st.trig.at < ALARM_RING_MS);
+async function alarmLoad(env) {
+  const [c, m, s] = await Promise.all(['alarm_cfg', 'alarm_mode', 'alarm_state'].map(k => env.AUDIT.get(k)));
+  return { days: alarmDays(c ? JSON.parse(c).days : null), mode: JSON.parse(m || '{}'), st: JSON.parse(s || '{}'), modeRaw: m || '{}', raw: s || '{}' };
+}
+function alarmText(trig) {
+  return 'Tedee ' + trig.lock + ': ' + trig.what + (trig.by ? ' por ' + trig.by : '') + ' a las ' + madridTime(trig.at) + '. Abre Vallehouse para pararla.';
+}
+async function watchAlarm(env, date = new Date()) {
+  if (!env.TEDEE_KEY || !auditOk(env)) return;
+  try {
+    let { days, mode, st, modeRaw, raw } = await alarmLoad(env);
+    const save = async () => { const s = JSON.stringify(st); if (s !== raw) { await env.AUDIT.put('alarm_state', s); raw = s; } };
+    // «Desactivar» dura hasta que termina la franja del horario en curso.
+    if (mode.mode === 'off' && !alarmScheduled(days, date)) {
+      const { stopped } = mode; mode = stopped ? { stopped } : {};
+      if (JSON.stringify(mode) !== modeRaw) await env.AUDIT.put('alarm_mode', JSON.stringify(mode));
+    }
+    const armed = alarmArmed(mode, days, date), justArmed = armed && !st.armed;
+    if (armed !== !!st.armed) {
+      st.armed = armed; delete st.base;
+      await logAct(env, 'robot', armed ? 'alarma activada' : 'alarma desactivada');
+    }
+    if (alarmSounding(st, mode, date.getTime()) && date.getTime() - st.trig.at >= 10000) {
+      await notifySchedules(env, '🚨 ALARMA: puerta de entrada', alarmText(st.trig), 'alarm', { cat: 'alarm', urgent: true, urgency: 'high', tag: 'alarm', ttl: 120 });
+    }
+    if (!armed) return await save();
+    const until = Date.now() + Number(env.ALARM_WINDOW_MS ?? 50000), every = Number(env.ALARM_POLL_MS ?? 15000);
+    for (;;) {
+      let locks = null;
+      try { locks = await tedeeLocks(env); } catch {}
+      if (locks) {
+        const base = st.base, next = {};
+        for (const l of locks) {
+          const cur = { s: l.state, c: l.changedAt, d: l.doorState }, prev = base?.[l.id];
+          next[l.id] = cur;
+          if (!base) {
+            if (justArmed && l.state !== 6) await notifySchedules(env, '🔐 Alarma activada', 'La cerradura ' + l.name + ' no está cerrada con llave.', 'alarm', { cat: 'door', tag: 'alarm-armed' });
+            continue;
+          }
+          if (!prev || (prev.s === cur.s && prev.c === cur.c && prev.d === cur.d)) continue;
+          let what = null, by = null;
+          if (ALARM_OPEN.includes(cur.s) && !ALARM_OPEN.includes(prev.s)) what = ALARM_STATES[cur.s];
+          else if ([7, 8].includes(cur.s) && ![7, 8].includes(prev.s)) what = ALARM_STATES[cur.s];
+          if (cur.d === 2 && prev.d !== 2) what = what || 'puerta abierta';
+          // Between two checks the lock may open and lock again; its history still shows the opening.
+          if (prev.c !== cur.c) {
+            try {
+              const since = Date.parse(prev.c) || Date.now() - 120000;
+              const list = await tedeeRequest(env, '/deviceactivity?DeviceId=' + l.id + '&Elements=10');
+              const hit = (Array.isArray(list) ? list : []).find(e => e.deviceId === l.id && ALARM_OPEN_EVENTS.includes(e.event) && Date.parse(e.date) > since - 2000);
+              if (hit) { what = what || (TEDEE_GROUPS.find(([codes]) => codes.includes(hit.event))?.[1] ?? 'abierta'); by = tedeeActor(hit); }
+            } catch {}
+          }
+          if (!what) continue;
+          if (alarmSounding(st, mode)) continue;
+          st.trig = { at: Date.now(), lock: l.name, what, by: by ? auditUser(by) : null };
+          await save();
+          await logAct(env, 'robot', '🚨 alarma: ' + alarmText(st.trig).replace(/ Abre Vallehouse.*$/, ''));
+          await notifySchedules(env, '🚨 ALARMA: puerta de entrada', alarmText(st.trig), 'alarm', { cat: 'alarm', urgent: true, urgency: 'high', tag: 'alarm', ttl: 120 });
+        }
+        st.base = next;
+        await save();
+      }
+      if (Date.now() + every >= until) break;
+      await new Promise(r => setTimeout(r, every));
+      try { mode = JSON.parse(await env.AUDIT.get('alarm_mode') || '{}'); } catch {}
+      if (!alarmArmed(mode, days, date)) break;
+    }
+  } catch {}
+}
+function alarmReply(days, mode, st, now = Date.now()) {
+  return { armed: alarmArmed(mode, days, new Date(now)), scheduled: alarmScheduled(days, new Date(now)), mode: mode.mode || 'auto', sounding: alarmSounding(st, mode, now), trig: st.trig || null, days };
+}
 const OFFLINE_MS = 30 * 60000;
 // Lleva la cuenta de aparatos sin conexión de una fuente. Cada fuente usa su propia clave porque las tareas corren a la vez.
 async function trackOnline(env, source, list, now = Date.now()) {
@@ -611,13 +710,13 @@ async function trackOnline(env, source, list, now = Date.now()) {
       else if (!cur.notified && now - cur.since >= OFFLINE_MS) {
         cur.notified = true;
         await logAct(env, 'robot', d.name + ' sin conexión desde las ' + madridTime(cur.since));
-        await notifySchedules(env, '📴 Sin conexión: ' + d.name, d.name + ' lleva más de ' + OFFLINE_MS / 60000 + ' minutos sin conexión (desde las ' + madridTime(cur.since) + ').', 'home', { tag: 'offline-' + source + '-' + k });
+        await notifySchedules(env, '📴 Sin conexión: ' + d.name, d.name + ' lleva más de ' + OFFLINE_MS / 60000 + ' minutos sin conexión (desde las ' + madridTime(cur.since) + ').', 'home', { cat: 'power', tag: 'offline-' + source + '-' + k });
       }
     } else if (cur) {
       delete down[k];
       if (cur.notified) {
         await logAct(env, 'robot', d.name + ' recupera la conexión');
-        await notifySchedules(env, '✅ Conexión recuperada: ' + d.name, d.name + ' vuelve a tener conexión. Estuvo sin conexión desde las ' + madridTime(cur.since) + ' hasta las ' + madridTime(now) + '.', 'home', { tag: 'offline-' + source + '-' + k });
+        await notifySchedules(env, '✅ Conexión recuperada: ' + d.name, d.name + ' vuelve a tener conexión. Estuvo sin conexión desde las ' + madridTime(cur.since) + ' hasta las ' + madridTime(now) + '.', 'home', { cat: 'power', tag: 'offline-' + source + '-' + k });
       }
     }
   }
@@ -635,7 +734,7 @@ async function watchDoorNight(env, date = new Date()) {
       if (!lock.connected || lock.state === 6) continue;
       const txt = TEDEE_STATES[lock.state] || 'sin cerrar con llave';
       await logAct(env, 'robot', 'a las 23:30 ' + lock.name + ' no estaba cerrada con llave (' + txt + ')');
-      await notifySchedules(env, '🔓 Puerta sin cerrar con llave', lock.name + ' no está cerrada con llave (' + txt + '). Revisa la puerta.', 'tedee', { tag: 'door-night' });
+      await notifySchedules(env, '🔓 Puerta sin cerrar con llave', lock.name + ' no está cerrada con llave (' + txt + '). Revisa la puerta.', 'tedee', { cat: 'door', tag: 'door-night' });
     }
   } catch {}
 }
@@ -657,7 +756,7 @@ async function watchPower(env, date = new Date()) {
       await env.AUDIT.put('power_watch', '{}');
       const span = 'entre las ' + madridTime(saved.since) + ' y las ' + madridTime(now);
       await logAct(env, 'robot', 'posible corte de luz ' + span + ' (' + saved.off + ' de ' + saved.total + ' Shelly sin conexión)');
-      await notifySchedules(env, '⚡ Posible corte de luz', 'Se desconectaron a la vez ' + saved.off + ' de ' + saved.total + ' aparatos Shelly ' + span + '. Pudo ser un corte de luz o de internet; ya han vuelto.', 'home', { tag: 'power' });
+      await notifySchedules(env, '⚡ Posible corte de luz', 'Se desconectaron a la vez ' + saved.off + ' de ' + saved.total + ' aparatos Shelly ' + span + '. Pudo ser un corte de luz o de internet; ya han vuelto.', 'home', { cat: 'power', tag: 'power' });
     }
   } catch {}
 }
@@ -697,7 +796,7 @@ async function watchUponor(env, date = new Date()) {
         saved[b] = true;
         const txt = t.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' °C';
         await logAct(env, 'robot', name + ' a ' + txt + ': por debajo de ' + COLD_ROOM + ' °C');
-        await notifySchedules(env, '❄️ Habitación fría: ' + name, 'La habitación ' + name + ' está a ' + txt + ' (por debajo de ' + COLD_ROOM + ' °C). Revisa la calefacción.', 'heating', { tag: 'cold-' + b });
+        await notifySchedules(env, '❄️ Habitación fría: ' + name, 'La habitación ' + name + ' está a ' + txt + ' (por debajo de ' + COLD_ROOM + ' °C). Revisa la calefacción.', 'heating', { cat: 'heatErr', tag: 'cold-' + b });
       } else if (saved[b] && t >= COLD_OK) delete saved[b];
     }
     if (JSON.stringify(saved) !== coldRaw) await env.AUDIT.put('cold_watch', JSON.stringify(saved));
@@ -716,10 +815,22 @@ async function watchMiele(env, date = new Date()) {
     for (const [id, raw] of Object.entries(devices)) {
       if (!raw || typeof raw !== 'object') continue;
       const d = mieleDevice(id, raw);
-      next[id] = d.statusRaw;
+      if (!/placa|inducci|hob/i.test([d.type, d.name].filter(Boolean).join(' '))) next[id] = d.statusRaw;
+      if (/placa|inducci|hob/i.test([d.type, d.name].filter(Boolean).join(' '))) {
+        // Same rule as the app: 5 is in use; 1, 2, 7 and 148 are off. Any other state keeps the last one.
+        const on = d.statusRaw === 5 ? true : [1, 2, 7, 148].includes(d.statusRaw) ? false : null;
+        const was = saved['hob:' + id];
+        if (on !== null && was !== undefined && on !== !!was) {
+          const since = typeof was === 'number' ? ' (encendida desde las ' + madridTime(was) + ')' : '';
+          await logAct(env, 'robot', 'placa ' + (on ? 'encendida' : 'apagada'));
+          await notifySchedules(env, on ? '🔥 Placa encendida' : '✅ Placa apagada', on ? d.name + ' se ha encendido.' : d.name + ' se ha apagado' + since + '.', 'placa', { cat: 'hob', tag: 'hob-' + id });
+        }
+        next['hob:' + id] = on === null ? (was ?? false) : on ? (typeof was === 'number' ? was : Date.now()) : false;
+        continue;
+      }
       if (d.statusRaw === 7 && id in saved && saved[id] !== 7) {
         await logAct(env, 'robot', d.name + ': programa terminado' + (d.program ? ' (' + d.program + ')' : ''));
-        await notifySchedules(env, '🧺 Miele: programa terminado', d.name + ' ha terminado' + (d.program ? ' el programa ' + d.program : '') + '.', 'miele', { tag: 'miele-end-' + id });
+        await notifySchedules(env, '🧺 Miele: programa terminado', d.name + ' ha terminado' + (d.program ? ' el programa ' + d.program : '') + '.', 'miele', { cat: 'miele', tag: 'miele-end-' + id });
       }
     }
     if (JSON.stringify(next) !== mieleRaw) await env.AUDIT.put('miele_watch', JSON.stringify(next));
@@ -779,7 +890,7 @@ async function watchBatteries(env, date = new Date()) {
     await env.AUDIT.put('battery_watch', JSON.stringify({ day, low }));
     if (fresh.length) {
       await logAct(env, 'robot', 'batería baja: ' + fresh.join(', '));
-      await notifySchedules(env, '🔋 Batería baja', (fresh.length === 1 ? 'Cambia o carga la batería de ' : 'Cambia o carga las baterías de: ') + fresh.join(', ') + '.', 'home', { tag: 'battery-low' });
+      await notifySchedules(env, '🔋 Batería baja', (fresh.length === 1 ? 'Cambia o carga la batería de ' : 'Cambia o carga las baterías de: ') + fresh.join(', ') + '.', 'home', { cat: 'battery', tag: 'battery-low' });
     }
   } catch {}
 }
@@ -1605,9 +1716,26 @@ async function sendPush(env, record, payload, opts = {}) {
   }
   if (!r.ok) throw new Error('Servicio de notificaciones: error ' + r.status);
 }
+// Categorías de Admin › Notificaciones. Sin preferencias guardadas, cada usuario las recibe todas.
+const NOTIFY_CATS = [
+  ['alarm', '🚨 Alarma'], ['ring', '🔔 Llaman al telefonillo'], ['door', '🔓 Puerta sin cerrar con llave'],
+  ['portalSched', 'Horarios del telefonillo'], ['heatSched', 'Horarios de calefacción'], ['heatErr', '⚠️ Errores de calefacción y habitación fría'],
+  ['freezer', '🧊 Congelador'], ['hob', '🔥 Placa encendida y apagada'], ['miele', '🧺 Miele: programa terminado'],
+  ['co2', '🌬️ CO₂ alto'], ['power', '⚡ Corte de luz y aparatos sin conexión'], ['battery', '🔋 Batería baja']
+];
+const NOTIFY_REQUIRED = ['alarm', 'ring'];
+function notifyOff(raw, env) {
+  const out = {}, ids = NOTIFY_CATS.map(c => c[0]);
+  for (const u of Object.keys(users(env))) out[u] = [...new Set((Array.isArray(raw?.[u]) ? raw[u] : []).filter(c => ids.includes(c)))];
+  return out;
+}
+// Returns how many phones received it. opts.cat skips users who unticked it; opts.only sends to one user.
 async function notifySchedules(env, title, body, view, opts = {}) {
+  let sent = 0;
   try {
     const kv = pushKV(env); let cursor;
+    let off = {};
+    if (opts.cat) try { off = JSON.parse(await kv.get('notify_prefs') || '{}'); } catch {}
     do {
       const page = await kv.list({ prefix: 'push_sub:', ...(cursor ? { cursor } : {}) });
       for (const item of page.keys) {
@@ -1616,12 +1744,16 @@ async function notifySchedules(env, title, body, view, opts = {}) {
         try {
           const record = JSON.parse(saved);
           if (!users(env)[record.user] || record.signature !== await sign(env, record.user)) { await kv.delete(item.name); continue; }
+          if (opts.only && record.user !== opts.only) continue;
+          if (opts.cat && Array.isArray(off[record.user]) && off[record.user].includes(opts.cat)) continue;
           await sendPush(env, record, { title, body: String(body).slice(0, 600), view, tag: opts.tag || view + '-' + Math.floor(Date.now() / 60000), urgent: !!opts.urgent }, opts);
+          sent++;
         } catch (e) { await logAct(env, 'robot', 'error notificación: ' + e.message); }
       }
       cursor = page.list_complete ? null : page.cursor;
     } while (cursor);
   } catch (e) { await logAct(env, 'robot', 'error notificaciones: ' + e.message); }
+  return sent;
 }
 
 const SESSION_MS = 30 * 864e5, STEP_MS = 30 * 60e3;
@@ -1886,7 +2018,7 @@ export default {
         } catch (e) { return json({ error: 'Face ID: ' + e.message }, 403); }
       }
       if (path.startsWith('/admin/') && user !== 'antonio') return json({ error: 'solo el administrador' }, 403);
-      const sensitive = path === '/open' || path === '/audit' || path.startsWith('/admin/') || path === '/tedee/action' || (path === '/cmode' && req.method === 'POST');
+      const sensitive = path === '/open' || path === '/audit' || path.startsWith('/admin/') || path === '/tedee/action' || (path === '/cmode' && req.method === 'POST') || (path === '/alarm' && req.method === 'POST');
       if (sensitive && !await stepOk(req, env, user)) return json({ error: 'reauth' }, 403);
       if (path === '/admin/google/connect') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
@@ -1921,6 +2053,33 @@ export default {
           }
         }
         return json({ users: Object.keys(users(env)), devices, recovery: !!env.RECOVERY_CODE });
+      }
+      if (path === '/admin/notify') {
+        const kv = pushKV(env);
+        if (req.method === 'GET') return json({ users: Object.keys(users(env)), cats: NOTIFY_CATS, required: NOTIFY_REQUIRED, off: notifyOff(JSON.parse(await kv.get('notify_prefs') || '{}'), env) });
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const off = notifyOff((await req.json().catch(() => ({}))).off, env);
+        const lost = NOTIFY_REQUIRED.filter(c => Object.values(off).every(list => list.includes(c)));
+        if (lost.length) return json({ error: 'Al menos una persona tiene que recibir: ' + lost.map(c => NOTIFY_CATS.find(x => x[0] === c)[1]).join(' y ') + '.' }, 400);
+        await kv.put('notify_prefs', JSON.stringify(off));
+        await logAct(env, user, 'cambió qué notificaciones recibe cada usuario');
+        return json({ ok: true, off });
+      }
+      if (path === '/admin/notify/test') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const who = String((await req.json().catch(() => ({}))).user || '');
+        if (!users(env)[who]) return json({ error: 'Ese usuario no está en USERS.' }, 400);
+        const sent = await notifySchedules(env, '🧪 Aviso de prueba', 'Si ves esto, a ' + who + ' le llegan los avisos de Vallehouse en este móvil.', 'home', { only: who, tag: 'test-' + Date.now() });
+        return json({ sent });
+      }
+      if (path === '/admin/alarm') {
+        if (!auditOk(env)) return json({ error: 'falta el KV AUDIT' }, 500);
+        if (req.method === 'GET') return json({ days: alarmDays(JSON.parse(await env.AUDIT.get('alarm_cfg') || '{}').days) });
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const days = alarmDays((await req.json().catch(() => ({}))).days);
+        await env.AUDIT.put('alarm_cfg', JSON.stringify({ days }));
+        await logAct(env, user, 'actualizó el horario de la alarma (' + days.filter(d => d.on).length + ' días)');
+        return json({ days });
       }
       if (path === '/admin/invite') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
@@ -2371,6 +2530,28 @@ export default {
         await logAct(env, user, active ? 'activó el modo continuo' : 'desactivó el modo continuo');
         return json({ ok: true });
       }
+      if (path === '/alarm') {
+        if (!auditOk(env)) return json({ error: 'falta el KV AUDIT' }, 500);
+        const { days, mode, st } = await alarmLoad(env);
+        if (req.method === 'GET') return json(alarmReply(days, mode, st));
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const action = (await req.json().catch(() => ({}))).action;
+        if (!['on', 'off', 'stop'].includes(action)) return json({ error: 'orden no válida' }, 400);
+        const next = action === 'on' ? {} : { mode: 'off' };
+        if (action === 'on') next.mode = 'on';
+        if (st.trig && (action === 'stop' || action === 'off')) next.stopped = st.trig.at;
+        else if (mode.stopped) next.stopped = mode.stopped;
+        // Repeated taps change nothing, so they must not spend the daily KV write limit.
+        if (JSON.stringify(next) === JSON.stringify(mode)) return json(alarmReply(days, mode, st));
+        const now = new Date(), wasArmed = alarmArmed(mode, days, now), wasSounding = alarmSounding(st, mode, now.getTime());
+        await env.AUDIT.put('alarm_mode', JSON.stringify(next));
+        await logAct(env, user, action === 'on' ? 'activó la alarma' : action === 'stop' ? 'paró la alarma' : 'desactivó la alarma');
+        // Everyone learns who switched it off, so a stolen session cannot silence the alarm unnoticed.
+        if (action !== 'on' && (wasArmed || wasSounding)) {
+          await notifySchedules(env, wasSounding ? '🔕 Alarma parada' : '💤 Alarma desactivada', (wasSounding ? 'La ha parado ' : 'La ha desactivado ') + user + ' a las ' + madridTime(now) + '.', 'alarm', { cat: 'alarm', tag: 'alarm' });
+        }
+        return json(alarmReply(days, next, st));
+      }
       if (path === '/cmsched') {
         if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return json({ error: 'falta el KV AUDIT' }, 500);
         if (req.method === 'GET') return json({ entries: JSON.parse(await env.AUDIT.get('cmsched') || '[]') });
@@ -2470,6 +2651,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env), collectTedeeManual(env), watchFreezer(env), watchCo2(env), watchBatteries(env), watchDoorNight(env), watchPower(env), watchOnline(env), watchUponor(env), watchMiele(env)]));
+    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env), collectTedeeManual(env), watchFreezer(env), watchCo2(env), watchBatteries(env), watchDoorNight(env), watchPower(env), watchOnline(env), watchUponor(env), watchMiele(env), watchAlarm(env)]));
   }
 };
