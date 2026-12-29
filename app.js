@@ -2790,37 +2790,57 @@ function alarmOverlay() {
   $('alOvText').textContent = (t.src === 'notion' ? 'Sensor ' : 'Tedee ') + t.lock + ': ' + t.what + (t.by ? ' por ' + t.by : '') + ' a las ' + alTime(t.at) + '.';
   if (alMuted !== t.at) sirenStart();
 }
+// The countdown lives in the Worker; each phone turns the remaining time into a local deadline so a wrong phone clock does not matter.
+let alArmsAt = 0;
+function alSet(d) { alData = d; alArmsAt = d?.pending ? Date.now() + (d.armsIn || 0) : 0; }
+const alLeft = () => Math.max(0, Math.ceil((alArmsAt - Date.now()) / 1000));
+function alCountDraw(pending) {
+  const box = $('alCount'); box.hidden = !pending; if (!pending) return;
+  const left = alLeft(), num = $('alNum');
+  box.className = left <= 5 ? 'end' : left <= 20 ? 'mid' : '';
+  // Where the ring will be one second from now, so the 1 s CSS transition keeps it moving smoothly.
+  $('alRing').setAttribute('stroke-dashoffset', String(326.73 * (1 - Math.max(0, alArmsAt - Date.now() - 1000) / 60000)));
+  if (num.textContent !== String(left)) { num.textContent = String(left); num.classList.remove('tick'); void num.offsetWidth; num.classList.add('tick'); }
+}
+// Re-asked every 10 s so a cancel from another phone shows up here too.
+setInterval(() => { if (!alArmsAt) return; const l = alLeft(); if (l > 0) { renderAlarm(); if (l % 10 === 0 && !alBusy) loadAlarm(); } else { alArmsAt = 0; loadAlarm(); } }, 1000);
 function renderAlarm() {
   const d = alData; if (!d) return;
-  const t = d.trig;
-  $('alState').textContent = d.sounding ? '🚨 ¡Alarma sonando! ' + t.what + ' a las ' + alTime(t.at)
+  const t = d.trig, pending = !!alArmsAt && !d.sounding;
+  const stTxt = d.sounding ? '🚨 ¡Alarma sonando! ' + t.what + ' a las ' + alTime(t.at)
+    : pending ? '🛡️ Activándose. Si vas a salir, sal y cierra ahora: hasta que llegue a 0, abrir una puerta no hace saltar la alarma.'
     : (d.armed ? '🛡️ Activada' : '💤 Desactivada') + (d.mode === 'on' ? ' (a mano)' : d.mode === 'off' ? ' hasta que termine el horario' : d.armed ? ' por horario' : '')
       + (t ? '. Último aviso: ' + t.what + (t.by ? ' por ' + t.by : '') + ', ' + new Date(t.at).toLocaleString('es-ES', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '');
-  $('alOn').disabled = alBusy || d.armed; $('alOff').disabled = alBusy || !d.armed;
-  $('alOn').className = 'orb ' + (d.armed ? 'on' : 'off'); $('alOff').className = 'orb off';
+  // Rewritten only when it changes, so screen readers do not repeat it every second of the countdown.
+  if ($('alState').textContent !== stTxt) $('alState').textContent = stTxt;
+  alCountDraw(pending);
+  $('alOn').disabled = alBusy || d.armed || pending; $('alOff').disabled = alBusy || !(d.armed || pending);
+  $('alOff').lastElementChild.textContent = pending ? 'Cancelar' : 'Desactivar';
+  $('alOn').className = 'orb ' + (d.armed || pending ? 'on' : 'off'); $('alOff').className = 'orb off';
   const on = d.days.map((x, i) => x.on ? AL_DAYS[i].slice(0, 3) + ' ' + x.start + '–' + x.end : null).filter(Boolean);
   $('alSched').className = 'alog'; $('alSched').textContent = on.length ? 'Horario: ' + on.join(' · ') : 'Sin horario. Antonio puede ponerlo en Admin › Alarma.';
-  const card = $('alCard'); if (card) card.textContent = d.sounding ? '¡Sonando!' : d.armed ? 'Activada' : 'Desactivada';
-  setDot('alarm', d.sounding ? 'alarm' : d.armed ? 'on' : 'off');
+  const card = $('alCard'); if (card) card.textContent = d.sounding ? '¡Sonando!' : pending ? 'Activándose (' + alLeft() + ' s)' : d.armed ? 'Activada' : 'Desactivada';
+  setDot('alarm', d.sounding ? 'alarm' : d.armed || pending ? 'on' : 'off');
   alarmOverlay();
 }
 async function loadAlarm() {
   if (!session()) return;
-  try { alData = await api('/alarm'); renderAlarm(); }
+  try { alSet(await api('/alarm')); renderAlarm(); }
   catch (e) { if (e.message !== 'login' && view === 'alarm') $('alState').textContent = 'No se pudo consultar la alarma: ' + e.message; }
 }
 async function alarmAction(action) {
   if (alBusy) return;
+  const wasPending = !!alArmsAt;
   alBusy = true; renderAlarm();
   try {
-    alData = await api('/alarm', { method: 'POST', body: JSON.stringify({ action }) });
-    status(action === 'on' ? 'Alarma activada. Empieza a vigilar en menos de 1 minuto.' : action === 'stop' ? 'Alarma parada y desactivada hasta que termine el horario.' : 'Alarma desactivada hasta que termine el horario.');
+    alSet(await api('/alarm', { method: 'POST', body: JSON.stringify({ action }) }));
+    status(action === 'on' ? (alArmsAt ? 'Cuenta atrás de ' + alLeft() + ' s. Cuando termine, la alarma vigilará y todos recibiréis «Alarma activada».' : 'Alarma activada.') : action === 'stop' ? 'Alarma parada y desactivada hasta que termine el horario.' : wasPending && !alData?.armed ? 'Activación cancelada. Todos recibiréis el aviso.' : 'Alarma desactivada hasta que termine el horario.');
   } catch (e) { if (e.message !== 'login') status('No se pudo cambiar la alarma: ' + e.message, true); }
   finally { alBusy = false; renderAlarm(); }
 }
 // Unlocked but not deadlocked, a hand-opened door does not move the Tedee, so only the Notion door sensor can notice it.
 $('alOn').onclick = async () => {
-  if (alBusy) return;
+  if (alBusy || alArmsAt) return;
   let open = [];
   try { open = ((await api('/tedee')).locks || []).filter(l => l && l.state !== 6).map(l => l.name); } catch (e) { if (e.message === 'login') return; }
   if (open.length && !confirm('OJO: vas a activar la alarma y la llave de ' + open.join(', ') + ' no está echada.\n\nSi alguien abre la puerta de entrada con el picaporte, la cerradura no lo notará: solo podré detectar que la puerta se ha abierto con el sensor Notion.\n\n¿Activar la alarma igualmente?')) return;

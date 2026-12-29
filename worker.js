@@ -596,7 +596,7 @@ async function watchCo2(env, date = new Date()) {
     try { await env.AUDIT.put('co2_watch', JSON.stringify({ high: saved?.high || {}, failUntil: now + 3600000 })); } catch {}
   }
 }
-const madridTime = ts => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
+const madridTime = (ts, sec) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', ...(sec ? { second: '2-digit' } : {}) }).format(new Date(ts));
 const madridMinute = date => Number(madridNow(date).now.slice(3));
 const auditOk = env => env.AUDIT && typeof env.AUDIT.get === 'function' && typeof env.AUDIT.put === 'function';
 // ── Alarma: vigila la cerradura Tedee de la entrada dentro del horario de Admin › Alarma.
@@ -624,7 +624,20 @@ function alarmScheduled(days, date = new Date()) {
   if (y.on) { const s = hmMinutes(y.start), e = hmMinutes(y.end); if (s > e && m < e) return true; }
   return false;
 }
-const alarmArmed = (mode, days, date) => mode.mode === 'on' || (mode.mode !== 'off' && alarmScheduled(days, date));
+// Manual activation starts a shared 60 s exit countdown stored in alarm_mode.at; every phone shows the same one and a
+// second «Activar» does not restart it. From the end of the countdown (or the start of a scheduled period) every
+// opening counts, even if the cron only sees it later: Notion uses the door's own change time and the Tedee its history.
+const ALARM_EXIT_MS = 60000;
+const alarmArmsAt = mode => mode.mode === 'on' && Number.isFinite(mode.at) ? mode.at + ALARM_EXIT_MS : null;
+const alarmArmed = (mode, days, date) => mode.mode === 'on' ? date.getTime() >= (alarmArmsAt(mode) ?? 0) : mode.mode !== 'off' && alarmScheduled(days, date);
+const alarmPending = (mode, now = Date.now()) => (alarmArmsAt(mode) ?? 0) > now;
+function alarmScheduleStart(days, date) {
+  const { now, dow } = madridNow(date), m = hmMinutes(now), today = (dow + 6) % 7, t = days[today];
+  const s = hmMinutes(t.on && (hmMinutes(t.start) < hmMinutes(t.end) ? m >= hmMinutes(t.start) && m < hmMinutes(t.end) : m >= hmMinutes(t.start)) ? t.start : days[(today + 6) % 7].start);
+  return date.getTime() - ((m - s + 1440) % 1440) * 60000 - date.getTime() % 60000;
+}
+// The moment from which openings count.
+const alarmSince = (mode, days, date, st) => alarmArmsAt(mode) ?? (mode.mode === 'on' ? st.armedAt ?? date.getTime() : alarmScheduleStart(days, date));
 const alarmSounding = (st, mode, now = Date.now()) => !!(st.trig && mode.stopped !== st.trig.at && now - st.trig.at < ALARM_RING_MS);
 async function alarmLoad(env) {
   const [c, m, s, n] = await Promise.all(['alarm_cfg', 'alarm_mode', 'alarm_state', 'alarm_notion'].map(k => env.AUDIT.get(k)));
@@ -648,10 +661,17 @@ async function watchAlarm(env, date = new Date()) {
       const { stopped } = mode; mode = stopped ? { stopped } : {};
       if (JSON.stringify(mode) !== modeRaw) await env.AUDIT.put('alarm_mode', JSON.stringify(mode));
     }
+    // A countdown ending within this run is waited for, so «Alarma activada» arrives on time instead of up to a minute late.
+    const arms = alarmArmsAt(mode), window = Number(env.ALARM_WINDOW_MS ?? 50000), started = Date.now();
+    if (arms && arms > date.getTime() && arms - date.getTime() <= window) {
+      await new Promise(r => setTimeout(r, arms - Date.now()));
+      date = new Date(Date.now());
+      try { mode = JSON.parse(await env.AUDIT.get('alarm_mode') || '{}'); } catch {}
+    }
     const armed = alarmArmed(mode, days, date), justArmed = armed && !st.armed;
     if (armed !== !!st.armed) {
       st.armed = armed; delete st.base;
-      if (armed) st.armedAt = Date.now(); else delete st.armedAt;
+      if (armed) st.armedAt = alarmSince(mode, days, date, st); else delete st.armedAt;
       await logAct(env, 'robot', armed ? 'alarma activada' : 'alarma desactivada');
     }
     if (alarmSounding(st, mode, date.getTime()) && date.getTime() - st.trig.at >= 10000) {
@@ -663,22 +683,26 @@ async function watchAlarm(env, date = new Date()) {
     const warn = [];
     if (justArmed && env.NOTION_EMAIL && env.NOTION_PASSWORD) {
       try {
-        for (const s of (await notionState(env)).sensors || []) if (ALARM_NOTION_DOORS.includes(s.name) && s.door?.value === 'open') warn.push(s.name + ' está abierta: la alarma saltará si se cierra y se vuelve a abrir.');
+        for (const s of (await notionState(env)).sensors || []) if (ALARM_NOTION_DOORS.includes(s.name) && s.door?.value === 'open' && !(Date.parse(s.door.at) >= st.armedAt)) warn.push(s.name + ' está abierta: la alarma saltará si se cierra y se vuelve a abrir.');
       } catch {}
     }
     let warned = !justArmed;
-    const until = Date.now() + Number(env.ALARM_WINDOW_MS ?? 50000), every = Number(env.ALARM_POLL_MS ?? 15000);
+    // Measured from the start of the run, not after the countdown wait, so this run never overlaps the next minute's.
+    const until = started + window, every = Number(env.ALARM_POLL_MS ?? 15000);
     for (;;) {
       let locks = null;
       try { locks = await tedeeLocks(env); } catch {}
       if (locks) {
         const base = st.base, next = {};
         for (const l of locks) {
-          const cur = { s: l.state, c: l.changedAt, d: l.doorState }, prev = base?.[l.id];
+          const cur = { s: l.state, c: l.changedAt, d: l.doorState };
+          let prev = base?.[l.id];
           next[l.id] = cur;
           if (!base) {
             if (justArmed && l.state !== 6) warn.unshift('OJO: la llave de ' + l.name + ' no está echada. Si se abre la puerta con el picaporte, la cerradura no lo notará y solo lo detectará el sensor Notion de la puerta.');
-            continue;
+            // A change after the alarm started watching but before this first check is judged from that moment.
+            if (!(Date.parse(cur.c) > st.armedAt)) continue;
+            prev = { s: 6, c: new Date(st.armedAt).toISOString(), d: cur.d };
           }
           if (!prev || (prev.s === cur.s && prev.c === cur.c && prev.d === cur.d)) continue;
           let what = null, by = null;
@@ -703,7 +727,10 @@ async function watchAlarm(env, date = new Date()) {
         }
         st.base = next;
         await save();
-        if (!warned) { warned = true; if (warn.length) await notifySchedules(env, '🔐 Alarma activada', warn.join('\n'), 'alarm', { cat: 'door', tag: 'alarm-armed' }); }
+      }
+      if (!warned) {
+        warned = true;
+        await notifySchedules(env, '🛡️ Alarma activada', ['Vigilando desde las ' + madridTime(st.armedAt, true) + '.', ...warn].join('\n'), 'alarm', { cat: 'alarm', tag: 'alarm-armed' });
       }
       if (Date.now() + every >= until) break;
       await new Promise(r => setTimeout(r, every));
@@ -713,7 +740,8 @@ async function watchAlarm(env, date = new Date()) {
   } catch {}
 }
 function alarmReply(days, mode, st, now = Date.now()) {
-  return { armed: alarmArmed(mode, days, new Date(now)), scheduled: alarmScheduled(days, new Date(now)), mode: mode.mode || 'auto', sounding: alarmSounding(st, mode, now), trig: st.trig || null, days };
+  const arms = alarmArmsAt(mode);
+  return { armed: alarmArmed(mode, days, new Date(now)), pending: alarmPending(mode, now), armsIn: arms && arms > now ? arms - now : 0, scheduled: alarmScheduled(days, new Date(now)), mode: mode.mode || 'auto', sounding: alarmSounding(st, mode, now), trig: st.trig || null, days };
 }
 const OFFLINE_MS = 30 * 60000;
 // Lleva la cuenta de aparatos sin conexión de una fuente. Cada fuente usa su propia clave porque las tareas corren a la vez.
@@ -2169,7 +2197,8 @@ async function watchNotion(env, scheduledTime = Date.now()) {
         if (opening.length && !kvFull) {
           try {
             const { days, mode, st } = await alarmLoad(env);
-            const e = st.armedAt && alarmArmed(mode, days, new Date(Date.now())) && !alarmSounding(st, mode) && opening.find(x => x[4] > st.armedAt);
+            const nowD = new Date(Date.now()), since = alarmArmed(mode, days, nowD) && alarmSince(mode, days, nowD, st);
+            const e = since && !alarmSounding(st, mode) && opening.find(x => x[4] >= since);
             if (e) {
               alarmTrig = { at: Math.min(e[4], Date.now()), lock: e[5], what: e[2] === 'abierta' ? 'puerta abierta' : e[2], by: null, src: 'notion' };
               await kv.put('alarm_notion', JSON.stringify({ at: alarmTrig.at, lock: alarmTrig.lock, what: alarmTrig.what }));
@@ -2905,17 +2934,25 @@ export default {
         const action = (await req.json().catch(() => ({}))).action;
         if (!['on', 'off', 'stop'].includes(action)) return json({ error: 'orden no válida' }, 400);
         const next = action === 'on' ? {} : { mode: 'off' };
-        if (action === 'on') next.mode = 'on';
+        const wasPending = alarmPending(mode);
+        if (action === 'on') {
+          next.mode = 'on';
+          // A second «Activar» keeps the running countdown; if the schedule already has it on, it stays on with no countdown.
+          if (mode.mode === 'on') { if (mode.at) next.at = mode.at; }
+          else if (!alarmArmed(mode, days, new Date(Date.now()))) next.at = Date.now();
+        }
         if (st.trig && (action === 'stop' || action === 'off')) next.stopped = st.trig.at;
         else if (mode.stopped) next.stopped = mode.stopped;
         // Repeated taps change nothing, so they must not spend the daily KV write limit.
         if (JSON.stringify(next) === JSON.stringify(mode)) return json(alarmReply(days, mode, st));
-        const now = new Date(), wasArmed = alarmArmed(mode, days, now), wasSounding = alarmSounding(st, mode, now.getTime());
+        const now = new Date(Date.now()), wasArmed = alarmArmed(mode, days, now), wasSounding = alarmSounding(st, mode, now.getTime());
         await env.AUDIT.put('alarm_mode', JSON.stringify(next));
         await logAct(env, user, action === 'on' ? 'activó la alarma' : action === 'stop' ? 'paró la alarma' : 'desactivó la alarma');
         // Everyone learns who switched it off, so a stolen session cannot silence the alarm unnoticed.
         if (action !== 'on' && (wasArmed || wasSounding)) {
           await notifySchedules(env, wasSounding ? '🔕 Alarma parada' : '💤 Alarma desactivada', (wasSounding ? 'La ha parado ' : 'La ha desactivado ') + user + ' a las ' + madridTime(now) + '.', 'alarm', { cat: 'alarm', tag: 'alarm' });
+        } else if (action !== 'on' && wasPending) {
+          await notifySchedules(env, '💤 Activación de la alarma cancelada', 'La ha cancelado ' + user + ' a las ' + madridTime(now) + ', durante la cuenta atrás.', 'alarm', { cat: 'alarm', tag: 'alarm-armed' });
         }
         return json(alarmReply(days, next, st));
       }

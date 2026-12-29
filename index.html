@@ -173,6 +173,19 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .td-secondary{display:grid;grid-template-columns:1fr 1fr;gap:10px}.td-secondary button,.td-history button{padding:12px 8px;border:1px solid #475569;border-radius:12px;background:#1e293b;color:#e2e8f0;font-size:13px}.td-secondary button:disabled{opacity:.4}
 .td-history{margin-top:22px;border-top:1px solid #334155;padding-top:16px}.td-history summary{cursor:pointer;color:#e2e8f0;font-weight:650;padding:4px 0}.td-history button{margin:12px 0}.td-history ol{list-style:none;padding:0;margin:0}.td-history li{padding:10px 0;border-bottom:1px solid #334155;color:#e2e8f0;font-size:13px}.td-history time{display:block;color:#94a3b8;font-size:12px;margin-top:4px}
 @media(prefers-reduced-motion:reduce){.td-controls .orb{transition:none}}
+#alCount{position:relative;width:210px;height:210px;margin:6px auto 14px;--c:#4ade80}
+#alCount.mid{--c:#fbbf24}#alCount.end{--c:#f87171}
+#alCount svg{width:100%;height:100%;transform:rotate(-90deg)}
+#alCount circle{fill:none;stroke-width:9}#alCount .bg{stroke:rgba(255,255,255,.08)}
+#alCount .fg{stroke:var(--c);stroke-linecap:round;stroke-dasharray:326.73;transition:stroke-dashoffset 1s linear,stroke .4s}
+#alCount .alnum{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#alCount b{font-size:76px;line-height:1;font-weight:800;color:var(--c);font-variant-numeric:tabular-nums;text-shadow:0 0 18px var(--c)}
+#alCount small{font-size:13px;color:#9ca3af;letter-spacing:.12em;text-transform:uppercase;margin-top:4px}
+#alCount b.tick{animation:alTick .45s ease-out}
+#alCount.end b{animation:alTick .45s ease-out,alBeat 1s ease-in-out infinite}
+@keyframes alTick{from{transform:scale(1.35);opacity:.35}to{transform:scale(1);opacity:1}}
+@keyframes alBeat{50%{transform:scale(1.12)}}
+@media (prefers-reduced-motion:reduce){#alCount b,#alCount.end b{animation:none}#alCount .fg{transition:none}}
 .alog.row{display:flex;justify-content:space-between;align-items:center}
 #cmForm{flex-wrap:wrap;gap:8px}
 #cmForm input{padding:12px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font:inherit}
@@ -350,6 +363,10 @@ input,select{max-width:100%}
   <section id="v_alarm" hidden>
   <h2>Alarma</h2>
   <div class="alog" id="alState" role="status" aria-live="polite">Consultando…</div>
+  <div id="alCount" hidden aria-hidden="true">
+    <svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" id="alRing" cx="60" cy="60" r="52"/></svg>
+    <div class="alnum"><b id="alNum">60</b><small>segundos</small></div>
+  </div>
   <div class="bigbtns">
     <button id="alOn" class="orb off"><span class="oi">🛡️</span><span>Activar ahora</span></button>
     <button id="alOff" class="orb off"><span class="oi">💤</span><span>Desactivar</span></button>
@@ -563,6 +580,6 @@ input,select{max-width:100%}
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
