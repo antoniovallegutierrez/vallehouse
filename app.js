@@ -2787,7 +2787,7 @@ function alarmOverlay() {
     document.body.appendChild(box);
   }
   const t = alData.trig;
-  $('alOvText').textContent = 'Tedee ' + t.lock + ': ' + t.what + (t.by ? ' por ' + t.by : '') + ' a las ' + alTime(t.at) + '.';
+  $('alOvText').textContent = (t.src === 'notion' ? 'Sensor ' : 'Tedee ') + t.lock + ': ' + t.what + (t.by ? ' por ' + t.by : '') + ' a las ' + alTime(t.at) + '.';
   if (alMuted !== t.at) sirenStart();
 }
 function renderAlarm() {
@@ -2818,7 +2818,14 @@ async function alarmAction(action) {
   } catch (e) { if (e.message !== 'login') status('No se pudo cambiar la alarma: ' + e.message, true); }
   finally { alBusy = false; renderAlarm(); }
 }
-$('alOn').onclick = () => alarmAction('on');
+// Unlocked but not deadlocked, a hand-opened door does not move the Tedee, so only the Notion door sensor can notice it.
+$('alOn').onclick = async () => {
+  if (alBusy) return;
+  let open = [];
+  try { open = ((await api('/tedee')).locks || []).filter(l => l && l.state !== 6).map(l => l.name); } catch (e) { if (e.message === 'login') return; }
+  if (open.length && !confirm('OJO: vas a activar la alarma y la llave de ' + open.join(', ') + ' no está echada.\n\nSi alguien abre la puerta de entrada con el picaporte, la cerradura no lo notará: solo podré detectar que la puerta se ha abierto con el sensor Notion.\n\n¿Activar la alarma igualmente?')) return;
+  alarmAction('on');
+};
 $('alOff').onclick = () => alarmAction('off');
 async function loadAlarmCfg() {
   $('acDays').textContent = 'Cargando…';

@@ -604,6 +604,7 @@ const auditOk = env => env.AUDIT && typeof env.AUDIT.get === 'function' && typeo
 const ALARM_OPEN = [2, 3, 4, 7, 8];
 const ALARM_OPEN_EVENTS = TEDEE_GROUPS.filter(g => g[1] === 'desbloqueada' || g[1] === 'resbalón recogido').flatMap(g => g[0]);
 const ALARM_RING_MS = 30 * 60000;
+const ALARM_NOTION_DOORS = ['Puerta Entrada', 'Despensa puerta terraza'];
 const ALARM_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ALARM_STATES = { 2: 'desbloqueada', 3: 'cierre parcial', 4: 'desbloqueándose', 7: 'resbalón recogido', 8: 'recogiendo el resbalón' };
 // Index 0 is Monday.
@@ -626,11 +627,16 @@ function alarmScheduled(days, date = new Date()) {
 const alarmArmed = (mode, days, date) => mode.mode === 'on' || (mode.mode !== 'off' && alarmScheduled(days, date));
 const alarmSounding = (st, mode, now = Date.now()) => !!(st.trig && mode.stopped !== st.trig.at && now - st.trig.at < ALARM_RING_MS);
 async function alarmLoad(env) {
-  const [c, m, s] = await Promise.all(['alarm_cfg', 'alarm_mode', 'alarm_state'].map(k => env.AUDIT.get(k)));
-  return { days: alarmDays(c ? JSON.parse(c).days : null), mode: JSON.parse(m || '{}'), st: JSON.parse(s || '{}'), modeRaw: m || '{}', raw: s || '{}' };
+  const [c, m, s, n] = await Promise.all(['alarm_cfg', 'alarm_mode', 'alarm_state', 'alarm_notion'].map(k => env.AUDIT.get(k)));
+  const st = JSON.parse(s || '{}');
+  // The Notion door watch stores its trigger under its own key so the two crons never overwrite each other; the newest one wins.
+  let nt = null; try { nt = JSON.parse(n || 'null'); } catch {}
+  if (nt && Number.isFinite(nt.at) && typeof nt.lock === 'string' && (!st.trig || nt.at > st.trig.at)) st.trig = { at: nt.at, lock: nt.lock, what: String(nt.what || 'puerta abierta'), by: null, src: 'notion' };
+  return { days: alarmDays(c ? JSON.parse(c).days : null), mode: JSON.parse(m || '{}'), st, modeRaw: m || '{}', raw: s || '{}' };
 }
+const alarmTitle = trig => '🚨 ALARMA: ' + (trig.src === 'notion' ? trig.lock : 'puerta de entrada');
 function alarmText(trig) {
-  return 'Tedee ' + trig.lock + ': ' + trig.what + (trig.by ? ' por ' + trig.by : '') + ' a las ' + madridTime(trig.at) + '. Abre Vallehouse para pararla.';
+  return (trig.src === 'notion' ? 'Sensor ' : 'Tedee ') + trig.lock + ': ' + trig.what + (trig.by ? ' por ' + trig.by : '') + ' a las ' + madridTime(trig.at) + '. Abre Vallehouse para pararla.';
 }
 async function watchAlarm(env, date = new Date()) {
   if (!env.TEDEE_KEY || !auditOk(env)) return;
@@ -645,12 +651,22 @@ async function watchAlarm(env, date = new Date()) {
     const armed = alarmArmed(mode, days, date), justArmed = armed && !st.armed;
     if (armed !== !!st.armed) {
       st.armed = armed; delete st.base;
+      if (armed) st.armedAt = Date.now(); else delete st.armedAt;
       await logAct(env, 'robot', armed ? 'alarma activada' : 'alarma desactivada');
     }
     if (alarmSounding(st, mode, date.getTime()) && date.getTime() - st.trig.at >= 10000) {
-      await notifySchedules(env, '🚨 ALARMA: puerta de entrada', alarmText(st.trig), 'alarm', { cat: 'alarm', urgent: true, urgency: 'high', tag: 'alarm', ttl: 120 });
+      await notifySchedules(env, alarmTitle(st.trig), alarmText(st.trig), 'alarm', { cat: 'alarm', urgent: true, urgency: 'high', tag: 'alarm', ttl: 120 });
     }
+    // Notion doors only count from the moment the alarm starts watching, as the Tedee does.
+    if (armed && !st.armedAt) st.armedAt = Date.now();
     if (!armed) return await save();
+    const warn = [];
+    if (justArmed && env.NOTION_EMAIL && env.NOTION_PASSWORD) {
+      try {
+        for (const s of (await notionState(env)).sensors || []) if (ALARM_NOTION_DOORS.includes(s.name) && s.door?.value === 'open') warn.push(s.name + ' está abierta: la alarma saltará si se cierra y se vuelve a abrir.');
+      } catch {}
+    }
+    let warned = !justArmed;
     const until = Date.now() + Number(env.ALARM_WINDOW_MS ?? 50000), every = Number(env.ALARM_POLL_MS ?? 15000);
     for (;;) {
       let locks = null;
@@ -661,7 +677,7 @@ async function watchAlarm(env, date = new Date()) {
           const cur = { s: l.state, c: l.changedAt, d: l.doorState }, prev = base?.[l.id];
           next[l.id] = cur;
           if (!base) {
-            if (justArmed && l.state !== 6) await notifySchedules(env, '🔐 Alarma activada', 'La cerradura ' + l.name + ' no está cerrada con llave.', 'alarm', { cat: 'door', tag: 'alarm-armed' });
+            if (justArmed && l.state !== 6) warn.unshift('OJO: la llave de ' + l.name + ' no está echada. Si se abre la puerta con el picaporte, la cerradura no lo notará y solo lo detectará el sensor Notion de la puerta.');
             continue;
           }
           if (!prev || (prev.s === cur.s && prev.c === cur.c && prev.d === cur.d)) continue;
@@ -683,10 +699,11 @@ async function watchAlarm(env, date = new Date()) {
           st.trig = { at: Date.now(), lock: l.name, what, by: by ? auditUser(by) : null };
           await save();
           await logAct(env, 'robot', '🚨 alarma: ' + alarmText(st.trig).replace(/ Abre Vallehouse.*$/, ''));
-          await notifySchedules(env, '🚨 ALARMA: puerta de entrada', alarmText(st.trig), 'alarm', { cat: 'alarm', urgent: true, urgency: 'high', tag: 'alarm', ttl: 120 });
+          await notifySchedules(env, alarmTitle(st.trig), alarmText(st.trig), 'alarm', { cat: 'alarm', urgent: true, urgency: 'high', tag: 'alarm', ttl: 120 });
         }
         st.base = next;
         await save();
+        if (!warned) { warned = true; if (warn.length) await notifySchedules(env, '🔐 Alarma activada', warn.join('\n'), 'alarm', { cat: 'door', tag: 'alarm-armed' }); }
       }
       if (Date.now() + every >= until) break;
       await new Promise(r => setTimeout(r, every));
@@ -2123,15 +2140,15 @@ async function watchNotion(env, scheduledTime = Date.now()) {
             const when = real ? at : Date.now();
             doors[key] = { v, since: when };
             events.push(v === 'open'
-              ? ['🚪 ' + name + ': puerta abierta', 'Se abrió a las ' + notionClock(when) + '.', 'abierta', key + '@' + when, when]
-              : ['✅ ' + name + ': puerta cerrada', 'Se cerró a las ' + notionClock(when) + (prev.since && when > prev.since ? ' tras ' + notionSpan(when - prev.since) + ' abierta.' : '.'), 'cerrada', key + '@' + when, when]);
+              ? ['🚪 ' + name + ': puerta abierta', 'Se abrió a las ' + notionClock(when) + '.', 'abierta', key + '@' + when, when, name]
+              : ['✅ ' + name + ': puerta cerrada', 'Se cerró a las ' + notionClock(when) + (prev.since && when > prev.since ? ' tras ' + notionSpan(when - prev.since) + ' abierta.' : '.'), 'cerrada', key + '@' + when, when, name]);
           } else if (real && (!prev.since || at > prev.since + 1000)) {
             // Same state but a newer change time: the door moved and came back between two checks.
             // A sensor coming back online may resend its last change, so that case is recorded without a notice.
             doors[key] = { v, since: at };
             if (prev.since && !wasMissing.has(id) && !nowMissing.has(id)) events.push(v === 'closed'
-              ? ['🚪 ' + name + ': se abrió y se cerró', 'Apertura corta; se cerró a las ' + notionClock(at) + '.', 'se abrió y se cerró', key + '@' + at, at]
-              : ['🚪 ' + name + ': se cerró y se volvió a abrir', 'Sigue abierta desde las ' + notionClock(at) + '.', 'se cerró y se volvió a abrir', key + '@' + at, at]);
+              ? ['🚪 ' + name + ': se abrió y se cerró', 'Apertura corta; se cerró a las ' + notionClock(at) + '.', 'se abrió y se cerró', key + '@' + at, at, name]
+              : ['🚪 ' + name + ': se cerró y se volvió a abrir', 'Sigue abierta desde las ' + notionClock(at) + '.', 'se cerró y se volvió a abrir', key + '@' + at, at, name]);
           }
         }
         // If the new state cannot be stored (daily KV write limit), the next run would see the same movement again and repeat
@@ -2144,10 +2161,27 @@ async function watchNotion(env, scheduledTime = Date.now()) {
             .filter(x => x && !seen.has(x.id) && seen.add(x.id)).slice(-300);
         }
         if (!await save('notion_doors', doors)) events.length = 0;
+        // With the alarm on, opening one of these doors triggers it like the Tedee. Only alarm-door openings read the alarm
+        // state, so a normal check costs nothing extra. The trigger time is the sensor's own change time, so two overlapping
+        // runs store the same trigger and «Parar» stops both.
+        let alarmTrig = null;
+        const opening = events.filter(e => e[5] && ALARM_NOTION_DOORS.includes(e[5]) && ['abierta', 'se abrió y se cerró', 'se cerró y se volvió a abrir'].includes(e[2]));
+        if (opening.length && !kvFull) {
+          try {
+            const { days, mode, st } = await alarmLoad(env);
+            const e = st.armedAt && alarmArmed(mode, days, new Date(Date.now())) && !alarmSounding(st, mode) && opening.find(x => x[4] > st.armedAt);
+            if (e) {
+              alarmTrig = { at: Math.min(e[4], Date.now()), lock: e[5], what: e[2] === 'abierta' ? 'puerta abierta' : e[2], by: null, src: 'notion' };
+              await kv.put('alarm_notion', JSON.stringify({ at: alarmTrig.at, lock: alarmTrig.lock, what: alarmTrig.what }));
+              await logAct(env, 'robot', '🚨 alarma: ' + alarmText(alarmTrig).replace(/ Abre Vallehouse.*$/, ''));
+            }
+          } catch {}
+        }
         // One notice per check keeps the run inside the request limit even if every door moves at once.
         // The tag depends only on the door and the time of the change, so if two runs overlap or one reads an older copy
         // of the state (KV takes up to 60 s to reach other machines) and words it differently, the phone still shows it once.
-        if (events.length === 1) await send(events[0][0], events[0][1], { cat: 'notion', tag: notionTag(events[0][3]) });
+        if (alarmTrig) ctr.n += await notifySchedules(env, alarmTitle(alarmTrig), alarmText(alarmTrig), 'alarm', { cat: 'alarm', urgent: true, urgency: 'high', tag: 'alarm', ttl: 120 });
+        else if (events.length === 1) await send(events[0][0], events[0][1], { cat: 'notion', tag: notionTag(events[0][3]) });
         else if (events.length > 1) await send('🚪 Movimiento en varias puertas', events.map(e => e[0].replace(/^\S+ /, '').split(':')[0] + ': ' + e[2]).join(' · '), { cat: 'notion', tag: notionTag(events.map(e => e[3]).join('|')) });
       }
     } catch (e) { lastErr = e.message; }
