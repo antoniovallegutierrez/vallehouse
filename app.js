@@ -1023,36 +1023,42 @@ function renderShelly() {
   if (!sensors.childElementCount && shDevices.length) sensors.innerHTML = '<div class="alog note">No hay sensores compatibles en tu cuenta de Shelly.</div>';
   $('shOtherTitle').hidden = !other.childElementCount;
 }
-let ntLoading = false;
+let ntLoading = false, ntShown = '';
 async function loadNotion() {
   if (ntLoading || !session()) return;
   ntLoading = true;
   if (view === 'notion') $('refresh').disabled = true;
-  $('ntState').textContent = 'Consultando Notion…';
+  if (!ntShown) $('ntState').textContent = 'Consultando Notion…';
   try {
-    const list = (await api('/notion')).sensors || [];
+    const d = await api('/notion'), list = d.sensors || [];
+    const stamp = (d.paused ? 'Notion pide esperar; se reintentará en 30 s. Datos de las ' : 'Actualizado a las ') + new Date(d.at || Date.now()).toLocaleTimeString('es-ES');
+    const key = JSON.stringify(list);
+    // The view refreshes every 5 s; rebuilding unchanged tiles would only cause flicker.
+    if (key === ntShown && $('ntBox').childElementCount) { $('ntState').textContent = stamp; return; }
+    ntShown = key;
     const box = $('ntBox'); box.replaceChildren();
     const time = v => v ? new Date(v).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
     const bat = { high: 'Alta', medium: 'Media', low: 'Baja', critical: 'Crítica' };
     for (const s of list) {
       if (!s.found) { smDevice(box, s.name, 'No encontrado en tu cuenta de Notion', false, []); continue; }
-      const open = s.door?.value === 'open', closed = s.door?.value === 'closed';
+      const open = s.door?.value === 'open', closed = s.door?.value === 'closed', calibrating = /resync/.test(s.door?.value || '');
       const missing = s.connection?.value === 'missing';
       const b = String(s.battery?.state || '');
       const tiles = [
         ['🌡️', s.temperature?.state || '—', 'Temperatura'],
-        ['🚪', open ? 'Abierta' : closed ? 'Cerrada' : s.door?.text || '—', 'Puerta', open ? 'alarm' : closed ? 'ok' : ''],
+        ['🚪', open ? 'Abierta' : closed ? 'Cerrada' : calibrating ? 'Calibrando' : s.door?.text || '—', 'Puerta', open ? 'alarm' : closed ? 'ok' : calibrating ? 'low' : ''],
         [missing ? '📵' : '📶', missing ? 'Sin conexión' : s.connection?.value === 'not_missing' ? 'Conectado' : s.connection?.text || '—', 'Conexión', missing ? 'alarm' : s.connection ? 'ok' : ''],
         ['🔋', bat[b.toLowerCase()] || b || '—', 'Batería', /low|critical/i.test(b) ? 'low' : b ? 'ok' : '']
       ];
       smDevice(box, s.name, 'Último reporte: ' + time(s.lastReported), !missing, tiles);
       const note = document.createElement('div'); note.className = 'alog note';
-      note.textContent = [s.temperature?.description && 'Temperatura: ' + s.temperature.description, s.door?.at && 'Puerta ' + (open ? 'abierta' : closed ? 'cerrada' : '') + ' desde ' + time(s.door.at)].filter(Boolean).join(' · ');
+      note.textContent = [s.temperature?.description && 'Temperatura: ' + s.temperature.description, s.door?.at && 'Puerta ' + (open ? 'abierta' : closed ? 'cerrada' : calibrating ? 'calibrando' : '') + ' desde ' + time(s.door.at)].filter(Boolean).join(' · ');
       if (note.textContent) box.lastChild.appendChild(note);
-      if (s.name === 'Congelador') $('ntCard').textContent = 'Congelador ' + (s.temperature?.state || '—') + (open ? ' · puerta abierta' : '');
     }
+    const fz = list.find(s => s.name === 'Congelador'), openDoors = list.filter(s => s.door?.value === 'open').map(s => s.name === 'Congelador' ? 'congelador' : s.name.toLowerCase());
+    $('ntCard').textContent = (fz ? 'Congelador ' + (fz.temperature?.state || '—') : 'Sensores') + (openDoors.length ? ' · abierta: ' + openDoors.join(', ') : '');
     if (!list.length) box.innerHTML = '<div class="alog note">No hay sensores configurados.</div>';
-    $('ntState').textContent = 'Actualizado a las ' + new Date().toLocaleTimeString('es-ES');
+    $('ntState').textContent = stamp;
   } catch (e) {
     if (e.message !== 'login') $('ntState').textContent = 'No disponible: ' + e.message + '. Los datos visibles pueden ser anteriores.';
   } finally { ntLoading = false; if (view === 'notion') $('refresh').disabled = false; }
@@ -2580,7 +2586,7 @@ setInterval(() => { if (view === 'lights' && !document.hidden && session() && !h
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 setInterval(() => { if (view === 'home' && !document.hidden && session()) placaStatus().catch(() => {}); }, 30000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
-setInterval(() => { if (view === 'notion' && !document.hidden && session()) loadNotion(); }, 30000);
+setInterval(() => { if (view === 'notion' && !document.hidden && session()) loadNotion(); }, 5000);
 setInterval(() => { if (view === 'velux' && !document.hidden && session() && !vxBusy) loadVelux(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
 setInterval(() => { if (view === 'tedee' && !document.hidden && session()) loadTedee(); }, 60000);
