@@ -1831,7 +1831,8 @@ async function waVerifyAssertion(env, kv, body, mode, expectUser) {
   signed.set(new Uint8Array(await crypto.subtle.digest('SHA-256', pushDecode(String(body.clientDataJSON || '')))), auth.length);
   const key = await crypto.subtle.importKey('jwk', cred.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
   if (!await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, waDerToRaw(body.signature), signed)) throw new Error('verificación fallida');
-  await kv.put(waKey('cred', id), JSON.stringify({ ...cred, lastUsed: new Date().toISOString() }));
+  // Only informative, so a full KV quota must never block Face ID.
+  try { await kv.put(waKey('cred', id), JSON.stringify({ ...cred, lastUsed: new Date().toISOString() })); } catch {}
   return { user: cred.user, id };
 }
 
