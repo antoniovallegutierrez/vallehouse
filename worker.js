@@ -2073,14 +2073,18 @@ async function watchNotion(env, scheduledTime = Date.now()) {
     if (ctr.n + 3 + 2 * phones > 48) break;
     try {
       const r = await notionFetch(env, kv, '/sensor/listeners', etag ? { 'if-none-match': etag } : {}, {}, ctr);
-      ok = true;
-      if (r.status !== 304) {
-        const listeners = (await r.json())?.listeners || [];
+      if (r.status === 304) ok = true;
+      else {
+        const listeners = (await r.json().catch(() => null))?.listeners;
+        // A broken answer must count as a failure, otherwise the health notice would never fire.
+        if (!Array.isArray(listeners)) throw new Error('Notion devolvió datos no válidos');
+        ok = true;
         etag = r.headers.get('etag');
         const own = listeners.filter(l => l && l.sensor_id != null && (l.definition_id === 6 || l.definition_id === 10));
         // Names come from /sensors only when a new sensor appears, so new Notion sensors are watched automatically.
         if (own.some(l => !names[l.sensor_id])) {
-          const sensors = (await (await notionFetch(env, kv, '/sensors', {}, {}, ctr)).json())?.sensors || [];
+          const sensors = (await (await notionFetch(env, kv, '/sensors', {}, {}, ctr)).json().catch(() => null))?.sensors;
+          if (!Array.isArray(sensors)) throw new Error('Notion devolvió datos no válidos');
           names = Object.fromEntries(sensors.filter(s => s && s.uuid).map(s => [String(s.uuid), notionLabel(s)]));
           // A listener of a sensor that is no longer listed gets a generic name once, instead of asking for /sensors on every check.
           for (const l of own) names[l.sensor_id] ??= 'Sensor Notion';
@@ -2096,31 +2100,33 @@ async function watchNotion(env, scheduledTime = Date.now()) {
             if (doors[k] !== undefined && doors[k] !== miss) events.push(miss ? ['📵 ' + name + ': sensor sin conexión', 'Sus puertas no se vigilan hasta que vuelva.', 'sin conexión', k + miss + Math.floor(Date.now() / 600e3)] : ['📶 ' + name + ': sensor conectado de nuevo', 'Vuelve a vigilarse.', 'conectado', k + miss + Math.floor(Date.now() / 600e3)]);
             doors[k] = miss; continue;
           }
-          const prev = doors[id], at = Date.parse(l.insights?.primary?.data_received_at), real = Number.isFinite(at);
+          // Keyed by listener, so a sensor with more than one door listener never mixes them up.
+          const key = l.id != null ? 'l:' + l.id : id, prev = doors[key], at = Date.parse(l.insights?.primary?.data_received_at), real = Number.isFinite(at);
           // During a recalibration the state is unreliable; the first reading after it is taken silently.
-          if (v === 'initiating_resync' || v === 'calibrating_resync') { if (prev && !prev.resync) doors[id] = { ...prev, resync: true }; continue; }
+          if (v === 'initiating_resync' || v === 'calibrating_resync') { if (prev && !prev.resync) doors[key] = { ...prev, resync: true }; continue; }
           if (v !== 'open' && v !== 'closed') continue;
-          if (!prev || prev.resync) { doors[id] = { v, since: real ? at : null }; continue; }
+          if (!prev || prev.resync) { doors[key] = { v, since: real ? at : null }; continue; }
           if (prev.v !== v) {
             const when = real ? at : Date.now();
-            doors[id] = { v, since: when };
+            doors[key] = { v, since: when };
             events.push(v === 'open'
-              ? ['🚪 ' + name + ': puerta abierta', 'Se abrió a las ' + notionClock(when) + '.', 'abierta', id + v + when]
-              : ['✅ ' + name + ': puerta cerrada', 'Se cerró a las ' + notionClock(when) + (prev.since && when > prev.since ? ' tras ' + notionSpan(when - prev.since) + ' abierta.' : '.'), 'cerrada', id + v + when]);
+              ? ['🚪 ' + name + ': puerta abierta', 'Se abrió a las ' + notionClock(when) + '.', 'abierta', key + '@' + when]
+              : ['✅ ' + name + ': puerta cerrada', 'Se cerró a las ' + notionClock(when) + (prev.since && when > prev.since ? ' tras ' + notionSpan(when - prev.since) + ' abierta.' : '.'), 'cerrada', key + '@' + when]);
           } else if (real && (!prev.since || at > prev.since + 1000)) {
             // Same state but a newer change time: the door moved and came back between two checks.
             // A sensor coming back online may resend its last change, so that case is recorded without a notice.
-            doors[id] = { v, since: at };
+            doors[key] = { v, since: at };
             if (prev.since && !wasMissing.has(id) && !nowMissing.has(id)) events.push(v === 'closed'
-              ? ['🚪 ' + name + ': se abrió y se cerró', 'Apertura corta; se cerró a las ' + notionClock(at) + '.', 'se abrió y se cerró', id + 'b' + v + at]
-              : ['🚪 ' + name + ': se cerró y se volvió a abrir', 'Sigue abierta desde las ' + notionClock(at) + '.', 'se cerró y se volvió a abrir', id + 'b' + v + at]);
+              ? ['🚪 ' + name + ': se abrió y se cerró', 'Apertura corta; se cerró a las ' + notionClock(at) + '.', 'se abrió y se cerró', key + '@' + at]
+              : ['🚪 ' + name + ': se cerró y se volvió a abrir', 'Sigue abierta desde las ' + notionClock(at) + '.', 'se cerró y se volvió a abrir', key + '@' + at]);
           }
         }
         // If the new state cannot be stored (daily KV write limit), the next run would see the same movement again and repeat
         // the notice every minute until the limit resets, so nothing is sent; Antonio gets an hourly notice instead.
         if (!await save('notion_doors', doors)) events.length = 0;
         // One notice per check keeps the run inside the request limit even if every door moves at once.
-        // The tag depends only on the movement, so if two runs overlap or KV returns an older copy, the phone shows it once.
+        // The tag depends only on the door and the time of the change, so if two runs overlap or one reads an older copy
+        // of the state (KV takes up to 60 s to reach other machines) and words it differently, the phone still shows it once.
         if (events.length === 1) await send(events[0][0], events[0][1], { cat: 'notion', tag: notionTag(events[0][3]) });
         else if (events.length > 1) await send('🚪 Movimiento en varias puertas', events.map(e => e[0].replace(/^\S+ /, '').split(':')[0] + ': ' + e[2]).join(' · '), { cat: 'notion', tag: notionTag(events.map(e => e[3]).join('|')) });
       }
