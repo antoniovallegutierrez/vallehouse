@@ -2097,7 +2097,7 @@ async function watchNotion(env, scheduledTime = Date.now()) {
           if (l.definition_id === 10) {
             if (v !== 'missing' && v !== 'not_missing') continue;
             const k = 'm:' + id, miss = v === 'missing';
-            if (doors[k] !== undefined && doors[k] !== miss) events.push(miss ? ['📵 ' + name + ': sensor sin conexión', 'Sus puertas no se vigilan hasta que vuelva.', 'sin conexión', k + miss + Math.floor(Date.now() / 600e3)] : ['📶 ' + name + ': sensor conectado de nuevo', 'Vuelve a vigilarse.', 'conectado', k + miss + Math.floor(Date.now() / 600e3)]);
+            if (doors[k] !== undefined && doors[k] !== miss) events.push(miss ? ['📵 ' + name + ': sensor sin conexión', 'Sus puertas no se vigilan hasta que vuelva.', 'sin conexión', k + miss + Math.floor(Date.now() / 600e3), Date.now()] : ['📶 ' + name + ': sensor conectado de nuevo', 'Vuelve a vigilarse.', 'conectado', k + miss + Math.floor(Date.now() / 600e3), Date.now()]);
             doors[k] = miss; continue;
           }
           // Keyed by listener, so a sensor with more than one door listener never mixes them up.
@@ -2110,19 +2110,26 @@ async function watchNotion(env, scheduledTime = Date.now()) {
             const when = real ? at : Date.now();
             doors[key] = { v, since: when };
             events.push(v === 'open'
-              ? ['🚪 ' + name + ': puerta abierta', 'Se abrió a las ' + notionClock(when) + '.', 'abierta', key + '@' + when]
-              : ['✅ ' + name + ': puerta cerrada', 'Se cerró a las ' + notionClock(when) + (prev.since && when > prev.since ? ' tras ' + notionSpan(when - prev.since) + ' abierta.' : '.'), 'cerrada', key + '@' + when]);
+              ? ['🚪 ' + name + ': puerta abierta', 'Se abrió a las ' + notionClock(when) + '.', 'abierta', key + '@' + when, when]
+              : ['✅ ' + name + ': puerta cerrada', 'Se cerró a las ' + notionClock(when) + (prev.since && when > prev.since ? ' tras ' + notionSpan(when - prev.since) + ' abierta.' : '.'), 'cerrada', key + '@' + when, when]);
           } else if (real && (!prev.since || at > prev.since + 1000)) {
             // Same state but a newer change time: the door moved and came back between two checks.
             // A sensor coming back online may resend its last change, so that case is recorded without a notice.
             doors[key] = { v, since: at };
             if (prev.since && !wasMissing.has(id) && !nowMissing.has(id)) events.push(v === 'closed'
-              ? ['🚪 ' + name + ': se abrió y se cerró', 'Apertura corta; se cerró a las ' + notionClock(at) + '.', 'se abrió y se cerró', key + '@' + at]
-              : ['🚪 ' + name + ': se cerró y se volvió a abrir', 'Sigue abierta desde las ' + notionClock(at) + '.', 'se cerró y se volvió a abrir', key + '@' + at]);
+              ? ['🚪 ' + name + ': se abrió y se cerró', 'Apertura corta; se cerró a las ' + notionClock(at) + '.', 'se abrió y se cerró', key + '@' + at, at]
+              : ['🚪 ' + name + ': se cerró y se volvió a abrir', 'Sigue abierta desde las ' + notionClock(at) + '.', 'se cerró y se volvió a abrir', key + '@' + at, at]);
           }
         }
         // If the new state cannot be stored (daily KV write limit), the next run would see the same movement again and repeat
         // the notice every minute until the limit resets, so nothing is sent; Antonio gets an hourly notice instead.
+        // The audit history rides in the same KV value as the door state, so it costs no extra writes, and its own
+        // 300-entry cap keeps door traffic from pushing people's actions out of the main 500-entry audit log.
+        if (events.length) {
+          const seen = new Set();
+          doors._h = [...(Array.isArray(doors._h) ? doors._h : []), ...events.map(e => ({ ts: e[4], a: (e[0].replace(/^\S+ /, '') + ' · ' + e[1]).slice(0, 160), id: notionTag(e[3]) }))]
+            .filter(x => x && !seen.has(x.id) && seen.add(x.id)).slice(-300);
+        }
         if (!await save('notion_doors', doors)) events.length = 0;
         // One notice per check keeps the run inside the request limit even if every door moves at once.
         // The tag depends only on the door and the time of the change, so if two runs overlap or one reads an older copy
@@ -2920,7 +2927,9 @@ export default {
         if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return json({ error: 'auditoría no configurada: AUDIT debe ser un KV, no un Secret' }, 500);
         const a = JSON.parse(await env.AUDIT.get('log') || '[]');
         const manual = JSON.parse(await env.AUDIT.get('tedee_manual') || '{"entries":[]}');
-        return json({ entries: [...a.reverse(), ...(manual.entries || []).map(e => ({ ...e, user: auditUser(e.user) }))].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)) });
+        let nd = {}; try { nd = JSON.parse(await env.AUDIT.get('notion_doors') || '{}'); } catch {}
+        const doorLog = (Array.isArray(nd?._h) ? nd._h : []).filter(x => x && Number.isFinite(x.ts)).map(x => ({ ts: new Date(x.ts).toISOString(), user: 'Notion', action: String(x.a).slice(0, 160) }));
+        return json({ entries: [...a.reverse(), ...(manual.entries || []).map(e => ({ ...e, user: auditUser(e.user) })), ...doorLog].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)) });
       }
       return json({ error: 'not found' }, 404);
     } catch (e) {
