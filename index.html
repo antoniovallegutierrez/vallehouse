@@ -327,6 +327,7 @@ input,select{max-width:100%}
     <button class="card" data-v="miele"><span class="dot" hidden></span><div class="ic"><img src="icons/lavadora.png" alt=""></div><div class="t">Lavadora/secadora</div><div class="d">Aparatos y programas</div></button>
     <button class="card" data-v="lavavajillas"><div class="ic"><img src="icons/lavavajillas.png" alt=""></div><div class="t">Lavavajillas</div><div class="d" id="dwCard">Estado y controles</div></button>
     <button class="card" data-v="shelly"><span class="dot" hidden></span><div class="ic"><img src="icons/sensores.png" alt=""></div><div class="t">Sensores</div><div class="d">Temperatura y agua</div></button>
+<button class="card" data-v="notion"><div class="ic"><img src="icons/notion.svg" alt=""></div><div class="t">Notion</div><div class="d" id="ntCard">Sensores</div></button>
     <button class="card" data-v="smoke"><span class="dot" hidden></span><div class="ic"><img src="icons/humo.svg" alt=""></div><div class="t">Humo</div><div class="d">Shelly y Nest Protect</div></button>
     <button class="card" data-v="awning"><div class="ic"><img src="icons/toldo.png" alt=""></div><div class="t">Toldo</div><div class="d">Somfy · Terraza</div></button>
     <button class="card" data-v="velux"><div class="ic"><img src="icons/velux.png" alt=""></div><div class="t">Velux</div><div class="d">Persianas y sensores</div></button>
@@ -474,6 +475,12 @@ input,select{max-width:100%}
   <div id="vxBox"><div class="alog">Cargando…</div></div>
   <div class="alog note">Conectado a VELUX ACTIVE. Velux no ofrece un acceso oficial para otras apps, así que podría dejar de funcionar si cambia su sistema.</div>
   </section>
+  <section id="v_notion" hidden>
+  <h2>Notion</h2>
+  <div class="alog" id="ntState" role="status" aria-live="polite">Consultando Notion…</div>
+  <div id="ntBox"></div>
+  <div class="alog note">Sensores Notion, solo lectura. Se consulta cada 30 segundos mientras estás aquí. No sustituye una alarma.</div>
+  </section>
   <section id="v_freezer" hidden>
   <h2>Temperatura congelador</h2>
   <label for="fzMeter">Termómetro SwitchBot</label><select id="fzMeter" disabled></select>
@@ -547,6 +554,6 @@ input,select{max-width:100%}
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

@@ -1924,6 +1924,58 @@ async function veluxSet(env, home, tz, modules, legacyFirst) {
   }
   throw last;
 }
+// Notion (legacy API): read-only. Only GET endpoints after sign_in; never bridge writes or resync.
+const NOTION_API = 'https://api.getnotion.com/api';
+const NOTION_SENSORS = [{ name: 'Congelador', hw: '0x70b3d53da0092263' }];
+let notionToken = null, notionBlockedUntil = 0, notionCache = null;
+async function notionSignIn(env, kv) {
+  if (!env.NOTION_EMAIL || !env.NOTION_PASSWORD) throw new Error('Faltan NOTION_EMAIL y NOTION_PASSWORD en Cloudflare');
+  // Repeated failed sign-ins could get the Notion account locked, so pause after a rejection.
+  if (Date.now() < notionBlockedUntil) throw new Error('Notion rechazó el usuario o la contraseña; se reintentará en unos minutos');
+  const r = await fetch(NOTION_API + '/users/sign_in', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sessions: { email: env.NOTION_EMAIL, password: env.NOTION_PASSWORD } }) });
+  if (r.status === 401 || r.status === 403 || r.status === 422) { notionBlockedUntil = Date.now() + 600e3; throw new Error('Notion rechazó el usuario o la contraseña'); }
+  if (!r.ok) throw new Error('Notion ' + r.status);
+  const t = (await r.json().catch(() => null))?.session?.authentication_token;
+  if (typeof t !== 'string' || !t) throw new Error('Notion no devolvió una sesión');
+  notionToken = t;
+  try { await kv.put('notion_token', t); } catch {}
+  return t;
+}
+async function notionGet(env, kv, path) {
+  let token = notionToken || await kv.get('notion_token') || await notionSignIn(env, kv);
+  for (let i = 0; i < 2; i++) {
+    const r = await fetch(NOTION_API + path, { headers: { authorization: 'Token token=' + token, accept: 'application/json' } });
+    if (r.status === 401 && i === 0) { notionToken = null; token = await notionSignIn(env, kv); continue; }
+    if (!r.ok) throw new Error('Notion ' + r.status);
+    return await r.json();
+  }
+}
+async function notionState(env) {
+  // Several phones polling at once share one reading; the sensor reports about every 30 s anyway.
+  if (notionCache && Date.now() - notionCache.at < 15000) return notionCache.data;
+  const kv = mieleKV(env);
+  // Sequential so a renewed token is reused by the second request.
+  const sensors = (await notionGet(env, kv, '/sensors'))?.sensors || [];
+  const listeners = (await notionGet(env, kv, '/sensor/listeners'))?.listeners || [];
+  const txt = v => v == null || v === '' ? null : String(v).slice(0, 80);
+  const date = v => Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null;
+  const data = NOTION_SENSORS.map(def => {
+    const s = sensors.find(x => x && x.hardware_id === def.hw);
+    if (!s || !s.uuid) return { name: def.name, found: false };
+    const own = listeners.filter(l => l && l.sensor_id === s.uuid);
+    const by = id => own.find(l => l.definition_id === id);
+    const temp = by(3), door = by(6), conn = by(10), bat = by(0);
+    return {
+      name: def.name, found: true, lastReported: date(s.last_reported_at),
+      temperature: temp ? { state: txt(temp.status_localized?.state), description: txt(temp.status_localized?.description) } : null,
+      door: door ? { value: txt(door.insights?.primary?.value), text: txt(door.status_localized?.state), at: date(door.insights?.primary?.data_received_at) } : null,
+      connection: conn ? { value: txt(conn.insights?.primary?.value), text: txt(conn.status_localized?.state) } : null,
+      battery: bat ? { state: txt(bat.status_localized?.state) } : null
+    };
+  });
+  notionCache = { at: Date.now(), data };
+  return data;
+}
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -2468,6 +2520,11 @@ export default {
         catch (e) { await logAct(env, user, 'error Velux: ' + e.message); return json({ error: e.message }, 502); }
         await logAct(env, user, act);
         return json({ ok: true });
+      }
+      if (path === '/notion') {
+        if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
+        try { return json({ sensors: await notionState(env) }); }
+        catch (e) { return json({ error: e.message }, 502); }
       }
       if (path === '/switchbot/meters') {
         if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);

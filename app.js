@@ -267,12 +267,13 @@ function showView(v) {
   $('v_lights').hidden = v !== 'lights';
   $('v_notifications').hidden = v !== 'notifications';
   $('v_freezer').hidden = v !== 'freezer';
+  $('v_notion').hidden = v !== 'notion';
   $('v_velux').hidden = v !== 'velux';
   $('v_miele').hidden = v !== 'miele';
   $('v_placa').hidden = v !== 'placa';
   $('v_lavavajillas').hidden = v !== 'lavavajillas';
   $('back').hidden = v === 'home';
-  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele', 'placa', 'lavavajillas', 'velux', 'google', 'smoke'].includes(v);
+  $('refresh').hidden = !['heating', 'shelly', 'lights', 'freezer', 'miele', 'placa', 'lavavajillas', 'velux', 'google', 'smoke', 'notion'].includes(v);
   $('refresh').disabled = mieleView(v) ? mieleLoading || mieleBusy : v === 'freezer' ? fzLoading : (v === 'shelly' || v === 'lights') && (shLoading || shBusy);
 }
 
@@ -1021,6 +1022,40 @@ function renderShelly() {
   for (const [, section] of [...groups].sort(([a, x], [b, y]) => a === null ? 1 : b === null ? -1 : x.firstChild.textContent.localeCompare(y.firstChild.textContent, 'es'))) sensors.appendChild(section);
   if (!sensors.childElementCount && shDevices.length) sensors.innerHTML = '<div class="alog note">No hay sensores compatibles en tu cuenta de Shelly.</div>';
   $('shOtherTitle').hidden = !other.childElementCount;
+}
+let ntLoading = false;
+async function loadNotion() {
+  if (ntLoading || !session()) return;
+  ntLoading = true;
+  if (view === 'notion') $('refresh').disabled = true;
+  $('ntState').textContent = 'Consultando Notion…';
+  try {
+    const list = (await api('/notion')).sensors || [];
+    const box = $('ntBox'); box.replaceChildren();
+    const time = v => v ? new Date(v).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+    const bat = { high: 'Alta', medium: 'Media', low: 'Baja', critical: 'Crítica' };
+    for (const s of list) {
+      if (!s.found) { smDevice(box, s.name, 'No encontrado en tu cuenta de Notion', false, []); continue; }
+      const open = s.door?.value === 'open', closed = s.door?.value === 'closed';
+      const missing = s.connection?.value === 'missing';
+      const b = String(s.battery?.state || '');
+      const tiles = [
+        ['🌡️', s.temperature?.state || '—', 'Temperatura'],
+        ['🚪', open ? 'Abierta' : closed ? 'Cerrada' : s.door?.text || '—', 'Puerta', open ? 'alarm' : closed ? 'ok' : ''],
+        [missing ? '📵' : '📶', missing ? 'Sin conexión' : s.connection?.value === 'not_missing' ? 'Conectado' : s.connection?.text || '—', 'Conexión', missing ? 'alarm' : s.connection ? 'ok' : ''],
+        ['🔋', bat[b.toLowerCase()] || b || '—', 'Batería', /low|critical/i.test(b) ? 'low' : b ? 'ok' : '']
+      ];
+      smDevice(box, s.name, 'Último reporte: ' + time(s.lastReported), !missing, tiles);
+      const note = document.createElement('div'); note.className = 'alog note';
+      note.textContent = [s.temperature?.description && 'Temperatura: ' + s.temperature.description, s.door?.at && 'Puerta ' + (open ? 'abierta' : closed ? 'cerrada' : '') + ' desde ' + time(s.door.at)].filter(Boolean).join(' · ');
+      if (note.textContent) box.lastChild.appendChild(note);
+      if (s.name === 'Congelador') $('ntCard').textContent = 'Congelador ' + (s.temperature?.state || '—') + (open ? ' · puerta abierta' : '');
+    }
+    if (!list.length) box.innerHTML = '<div class="alog note">No hay sensores configurados.</div>';
+    $('ntState').textContent = 'Actualizado a las ' + new Date().toLocaleTimeString('es-ES');
+  } catch (e) {
+    if (e.message !== 'login') $('ntState').textContent = 'No disponible: ' + e.message + '. Los datos visibles pueden ser anteriores.';
+  } finally { ntLoading = false; if (view === 'notion') $('refresh').disabled = false; }
 }
 let smLoading = false;
 function smDevice(list, name, sub, online, tiles) {
@@ -2491,6 +2526,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'lights') loadHue();
   if (c.dataset.v === 'notifications') loadPush();
   if (c.dataset.v === 'freezer') loadFreezer(true);
+  if (c.dataset.v === 'notion') loadNotion();
   if (mieleView(c.dataset.v)) loadMiele();
 };
 $('back').onclick = () => { showView('home'); status(''); homeStatus(); };
@@ -2503,7 +2539,7 @@ $('logout').onclick = async () => {
   mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren(); $('plDevices').replaceChildren(); $('dwDevices').replaceChildren(); $('dwCard').textContent = 'Estado y controles';
   tdLocks = []; tdHistories.clear(); tdHistoryOpen.clear(); $('tdLocks').replaceChildren(); $('tdState').textContent = 'Consultando…';
 };
-$('refresh').onclick = () => { if (view === 'google') return loadGoogle(); if (view === 'smoke') return loadSmoke(); if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
+$('refresh').onclick = () => { if (view === 'notion') return loadNotion(); if (view === 'google') return loadGoogle(); if (view === 'smoke') return loadSmoke(); if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 function refreshVisible() {
@@ -2514,6 +2550,7 @@ function refreshVisible() {
   else if (view === 'notifications') loadPush();
   else if (view === 'home') homeStatus();
   else if (view === 'freezer') loadFreezer();
+  else if (view === 'notion') loadNotion();
   else if (view === 'portal') { loadCm(); loadHistory(); }
   else if (view === 'tedee') loadTedee();
   else if (view === 'switchbot' || view === 'awning') loadBots();
@@ -2543,6 +2580,7 @@ setInterval(() => { if (view === 'lights' && !document.hidden && session() && !h
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 setInterval(() => { if (view === 'home' && !document.hidden && session()) placaStatus().catch(() => {}); }, 30000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
+setInterval(() => { if (view === 'notion' && !document.hidden && session()) loadNotion(); }, 30000);
 setInterval(() => { if (view === 'velux' && !document.hidden && session() && !vxBusy) loadVelux(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
 setInterval(() => { if (view === 'tedee' && !document.hidden && session()) loadTedee(); }, 60000);
