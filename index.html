@@ -270,6 +270,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .sndev{background:rgba(31,41,55,.65);border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:12px 14px;margin-bottom:12px}
 .snroom h3{margin:24px 0 12px;color:#93c5fd;overflow-wrap:anywhere}
 .sndev.off .sngrid{opacity:.45}
+.nthist{margin-top:8px}.nthist summary{cursor:pointer;font-weight:700;font-size:14px;padding:6px 0}.nthistl .bad,.alog.ntw{color:#fca5a5}.nthistl .good{color:#86efac}.nthistr{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid rgba(255,255,255,.06);font-size:14px}
 .sndevh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
 .sndevh b{overflow-wrap:anywhere}
 .sngrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
@@ -485,6 +486,7 @@ input,select{max-width:100%}
   <section id="v_notion" hidden>
   <h2>Notion</h2>
   <div class="alog" id="ntState" role="status" aria-live="polite">Consultando Notion…</div>
+  <div class="alog" id="ntBridge" hidden></div>
   <div id="ntBox"></div>
   <div class="alog note">Sensores Notion, solo lectura. Se consulta cada 5 segundos mientras estás aquí. No sustituye una alarma.</div>
   </section>
@@ -561,6 +563,6 @@ input,select{max-width:100%}
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

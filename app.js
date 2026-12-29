@@ -1076,6 +1076,56 @@ async function notionResync(name) {
   } catch (e) { if (e.message !== 'login') status('No se pudo recalibrar: ' + e.message, true); }
   finally { ncBusy = ''; loadNotionCfg(); }
 }
+// Door history is read only when a card's «Historial» is opened or refresh is pressed, never by the 5-second polling.
+const ntHist = {};
+const NT_HIST = { open: 'Abierta', closed: 'Cerrada', missing: 'Sin conexión', calibrating_init: 'Calibrando', calibrating_resync: 'Calibrando', initiating_resync: 'Iniciando recalibración' };
+function ntHistPaint(name) {
+  const h = ntHist[name], card = [...$('ntBox').children].find(c => c.dataset.nt === name), box = card?.querySelector('.nthistl');
+  if (!h || !box) return;
+  const line = (text, cls) => { const d = document.createElement('div'); d.className = 'note' + (cls ? ' ' + cls : ''); d.textContent = text; return d; };
+  const rows = [];
+  if (h.err) rows.push(line('No disponible: ' + h.err + (h.items ? '. Se muestran los datos anteriores.' : ''), 'bad'));
+  if (!h.items) { if (!h.err) rows.push(line('Cargando…')); }
+  else if (!h.items.length) rows.push(line('Sin eventos registrados'));
+  else for (const it of h.items) {
+    const r = document.createElement('div'); r.className = 'nthistr';
+    const a = document.createElement('b'); a.textContent = NT_HIST[it.value] || it.value || '—';
+    if (it.value === 'open') a.className = 'bad'; else if (it.value === 'closed') a.className = 'good';
+    const t = document.createElement('span'); t.className = 'note';
+    t.textContent = new Date(it.at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    r.append(a, t); rows.push(r);
+  }
+  box.replaceChildren(...rows);
+}
+async function ntHistLoad(name, force) {
+  const h = ntHist[name] || (ntHist[name] = {});
+  if (h.loading || (h.items && !force)) return ntHistPaint(name);
+  h.loading = true; ntHistPaint(name);
+  try { const d = await api('/notion/history?name=' + encodeURIComponent(name)); h.items = Array.isArray(d.items) ? d.items : []; h.err = null; }
+  catch (e) { if (e.message !== 'login') h.err = e.message; }
+  finally { h.loading = false; ntHistPaint(name); }
+}
+function ntHistAdd(card, name) {
+  const det = document.createElement('details'); det.className = 'nthist';
+  const sum = document.createElement('summary'); sum.textContent = 'Historial (últimos 20)';
+  const list = document.createElement('div'); list.className = 'nthistl';
+  det.append(sum, list); card.dataset.nt = name; card.appendChild(det);
+  // Restoring an open history after the cards are rebuilt also fires 'toggle'; that must not count as a new request.
+  let restoring = !!ntHist[name]?.open;
+  if (restoring) { det.open = true; ntHistPaint(name); }
+  det.addEventListener('toggle', () => {
+    if (restoring) { restoring = false; return; }
+    (ntHist[name] || (ntHist[name] = {})).open = det.open; if (det.open) ntHistLoad(name);
+  });
+}
+function ntBridge(b) {
+  const el = $('ntBridge'); if (!b) { el.hidden = true; return; }
+  const text = !b.found ? 'Bridge: no aparece en tu cuenta de Notion'
+    : b.missingAt ? '🔴 Bridge: Desconectado (posible corte de luz o Wi-Fi) desde ' + new Date(b.missingAt).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : '🟢 Bridge: Conectado';
+  if (el.textContent !== text) el.textContent = text;
+  el.hidden = false;
+}
 let ntLoading = false, ntShown = '';
 async function loadNotion() {
   if (ntLoading || !session()) return;
@@ -1085,6 +1135,7 @@ async function loadNotion() {
   try {
     const d = await api('/notion'), list = d.sensors || [];
     const stamp = (d.paused ? 'Notion pide esperar; se reintentará en 30 s. Datos de las ' : 'Actualizado a las ') + new Date(d.at || Date.now()).toLocaleTimeString('es-ES');
+    ntBridge(d.bridge);
     const key = JSON.stringify(list);
     // The view refreshes every 5 s; rebuilding unchanged tiles would only cause flicker.
     if (key === ntShown && $('ntBox').childElementCount) { $('ntState').textContent = stamp; return; }
@@ -1101,12 +1152,17 @@ async function loadNotion() {
         ['🌡️', s.temperature?.state || '—', 'Temperatura'],
         ['🚪', open ? 'Abierta' : closed ? 'Cerrada' : calibrating ? 'Calibrando' : s.door?.text || '—', 'Puerta', open ? 'alarm' : closed ? 'ok' : calibrating ? 'low' : ''],
         [missing ? '📵' : '📶', missing ? 'Sin conexión' : s.connection?.value === 'not_missing' ? 'Conectado' : s.connection?.text || '—', 'Conexión', missing ? 'alarm' : s.connection ? 'ok' : ''],
-        ['🔋', bat[b.toLowerCase()] || b || '—', 'Batería', /low|critical/i.test(b) ? 'low' : b ? 'ok' : '']
+        ['🔋', bat[b.toLowerCase()] || b || '—', 'Batería', /low|critical/i.test(b) ? 'low' : b ? 'ok' : ''],
+        ['📡', s.signal == null ? '—' : '▮'.repeat(s.signal) + '▯'.repeat(5 - s.signal), 'Señal radio' + (s.signal == null ? '' : ' ' + s.signal + '/5'), s.signal == null ? '' : s.signal <= 1 ? 'low' : 'ok']
       ];
       smDevice(box, s.name, 'Último reporte: ' + time(s.lastReported), !missing, tiles);
       const note = document.createElement('div'); note.className = 'alog note';
       note.textContent = [s.temperature?.description && 'Temperatura: ' + s.temperature.description, s.door?.at && 'Puerta ' + (open ? 'abierta' : closed ? 'cerrada' : calibrating ? 'calibrando' : '') + ' desde ' + time(s.door.at)].filter(Boolean).join(' · ');
-      if (note.textContent) box.lastChild.appendChild(note);
+      const card = box.lastChild;
+      if (note.textContent) card.appendChild(note);
+      const warn = [s.freeze && '❄️ Congelación: ' + s.freeze, s.mold && '🍄 Riesgo de moho: ' + s.mold].filter(Boolean).join(' · ');
+      if (warn) { const w = document.createElement('div'); w.className = 'alog ntw'; w.textContent = warn; card.appendChild(w); }
+      ntHistAdd(card, s.name);
     }
     const fz = list.find(s => s.name === 'Congelador'), openDoors = list.filter(s => s.door?.value === 'open').map(s => s.name === 'Congelador' ? 'congelador' : s.name.toLowerCase());
     $('ntCard').textContent = (fz ? 'Congelador ' + (fz.temperature?.state || '—') : 'Sensores') + (openDoors.length ? ' · abierta: ' + openDoors.join(', ') : '');
@@ -2599,7 +2655,7 @@ $('logout').onclick = async () => {
   mieleDevices = []; mieleStale = true; $('mlDevices').replaceChildren(); $('plDevices').replaceChildren(); $('dwDevices').replaceChildren(); $('dwCard').textContent = 'Estado y controles';
   tdLocks = []; tdHistories.clear(); tdHistoryOpen.clear(); $('tdLocks').replaceChildren(); $('tdState').textContent = 'Consultando…';
 };
-$('refresh').onclick = () => { if (view === 'notion') return loadNotion(); if (view === 'google') return loadGoogle(); if (view === 'smoke') return loadSmoke(); if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
+$('refresh').onclick = () => { if (view === 'notion') { for (const n in ntHist) if (ntHist[n].open) ntHistLoad(n, true); return loadNotion(); } if (view === 'google') return loadGoogle(); if (view === 'smoke') return loadSmoke(); if (view === 'velux') return loadVelux(); if (mieleView(view)) loadMiele(); else if (view === 'freezer') loadFreezer(true); else if (view === 'lights') { loadShelly(true); loadHue(); } else if (view === 'shelly') loadShelly(true); else refresh(); };
 $('home').onclick = () => setEco(0);
 $('away').onclick = () => setEco(1);
 function refreshVisible() {

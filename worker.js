@@ -1929,7 +1929,11 @@ async function veluxSet(env, home, tz, modules, legacyFirst) {
 const NOTION_API = 'https://api.getnotion.com/api';
 const NOTION_SENSORS = [{ name: 'Congelador', hw: '0x70b3d53da0092263' }, { name: 'Despensa puerta terraza', hw: '0x70b3d53da00942f9' }, { name: 'Puerta Entrada', hw: '0x70b3d53da0094309' }];
 let notionToken = null, notionBlockedUntil = 0, notionPauseUntil = 0, notionCache = null;
-let notionSensors = null, notionSensorsAt = 0, notionEtag = null, notionListeners = null;
+let notionSensors = null, notionSensorsAt = 0, notionEtag = null, notionListeners = null, notionBridge = null;
+const NOTION_BRIDGE = { id: 255699, hw: '0x70b3d53daf037fe2' };
+const notionDate = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null;
+// Short text values only; objects, empty strings and false count as no value.
+const notionVal = v => v === true ? 'sí' : (typeof v === 'string' || typeof v === 'number') && String(v).trim() !== '' ? String(v).trim().slice(0, 40) : null;
 const NOTION_TIMEOUT = 8000, NOTION_SIGNIN_GAP = 600e3, NOTION_BAD_LOGIN_MS = 6 * 3600e3;
 let notionSignInAt = 0;
 const notionCount = ctr => { if (ctr) ctr.n++; };
@@ -1981,6 +1985,7 @@ async function notionSignIn(env, kv, ctr) {
   return t;
 }
 async function notionFetch(env, kv, path, extra = {}, init = {}, ctr) {
+  const { allow404, soft, ...opts } = init; init = opts;
   if (Date.now() < await notionPausedUntil(kv)) throw new Error('Notion pide esperar; se reintentará en unos minutos');
   let token = notionToken || await kv.get('notion_token') || await notionSignIn(env, kv, ctr);
   for (let i = 0; i < 2; i++) {
@@ -1996,6 +2001,9 @@ async function notionFetch(env, kv, path, extra = {}, init = {}, ctr) {
       continue;
     }
     if (r.status === 429) throw await notionBackoff(kv, r);
+    // A listener without history answers 404; that is an empty list, not an outage, so no pause.
+    // Secondary reads (bridge, history) return their error to the caller instead of pausing everything else.
+    if (r.status !== 304 && !r.ok && (soft || (r.status === 404 && allow404))) return r;
     // Any other error also slows down, so an outage at Notion is not met with a request every 5 seconds.
     if (r.status !== 304 && !r.ok) { notionPauseUntil = Date.now() + 30e3; throw new Error('Notion ' + r.status); }
     return r;
@@ -2016,7 +2024,9 @@ function notionMap() {
       temperature: temp ? { state: txt(temp.status_localized?.state), description: txt(temp.status_localized?.description) } : null,
       door: door ? { value: txt(door.insights?.primary?.value), text: txt(door.status_localized?.state), at: date(door.insights?.primary?.data_received_at) } : null,
       connection: conn ? { value: txt(conn.insights?.primary?.value), text: txt(conn.status_localized?.state) } : null,
-      battery: bat ? { state: txt(bat.status_localized?.state) } : null
+      battery: bat ? { state: txt(bat.status_localized?.state) } : null,
+      signal: Number.isFinite(s.signal_strength) ? Math.max(0, Math.min(5, Math.round(s.signal_strength))) : null,
+      freeze: notionVal(temp?.insights?.freeze?.value), mold: notionVal(temp?.insights?.mold_risk?.value)
     };
   });
 }
@@ -2082,12 +2092,15 @@ async function watchNotion(env, scheduledTime = Date.now()) {
         etag = r.headers.get('etag');
         const own = listeners.filter(l => l && l.sensor_id != null && (l.definition_id === 6 || l.definition_id === 10));
         // Names come from /sensors only when a new sensor appears, so new Notion sensors are watched automatically.
-        if (own.some(l => !names[l.sensor_id])) {
+        // A generic name (sensor not yet listed when first seen) is retried at most once an hour.
+        const generic = own.some(l => names[l.sensor_id] === 'Sensor Notion') && !(Date.now() - (names._at || 0) < 3600e3);
+        if (generic || own.some(l => !names[l.sensor_id])) {
           const sensors = (await (await notionFetch(env, kv, '/sensors', {}, {}, ctr)).json().catch(() => null))?.sensors;
           if (!Array.isArray(sensors)) throw new Error('Notion devolvió datos no válidos');
           names = Object.fromEntries(sensors.filter(s => s && s.uuid).map(s => [String(s.uuid), notionLabel(s)]));
           // A listener of a sensor that is no longer listed gets a generic name once, instead of asking for /sensors on every check.
           for (const l of own) names[l.sensor_id] ??= 'Sensor Notion';
+          names._at = Date.now();
           await save('notion_names', names);
         }
         const events = [], wasMissing = new Set(Object.keys(doors).filter(k => k.startsWith('m:') && doors[k] === true).map(k => k.slice(2)));
@@ -2165,7 +2178,28 @@ async function watchNotionAlive(env) {
     await notifySchedules(env, '⚠️ Notion: vigilancia de puertas parada', 'La tarea automática de Notion lleva más de media hora sin ejecutarse. Revisa en Cloudflare que sigue el disparador */1 * * * *.', 'notion', { only: 'antonio', tag: 'notion-alive' });
   } catch {}
 }
-// Each tick reads only /sensor/listeners with If-None-Match; /sensors (UUIDs and last_reported_at) every 5 minutes.
+// Door history for one sensor: read only when the user opens it or presses refresh, never in the 5-second polling.
+// Cached 30 s per sensor so repeated taps from several phones cost one request.
+const notionHistCache = {};
+async function notionHistory(env, name) {
+  const def = NOTION_SENSORS.find(d => d.name === name);
+  if (!def) throw new Error('Sensor no válido');
+  const c = notionHistCache[def.hw];
+  if (c && Date.now() - c.at < 30e3) return c.data;
+  if (!notionSensors || !notionListeners) await notionState(env);
+  const s = notionSensors.find(x => x && x.hardware_id === def.hw);
+  const l = s && notionListeners.find(x => x && x.sensor_id === s.uuid && x.definition_id === 6);
+  if (!l || typeof l.id !== 'string') throw new Error('Este sensor no tiene puerta en Notion');
+  const r = await notionFetch(env, mieleKV(env), '/listeners/' + encodeURIComponent(l.id) + '/observations?include_missing=true', {}, { allow404: true });
+  const list = r.status === 404 ? [] : (await r.json().catch(() => null))?.observations;
+  if (!Array.isArray(list)) throw new Error('Notion devolvió datos no válidos');
+  const items = list.filter(o => o && typeof o === 'object')
+    .map(o => ({ value: notionVal(o.trigger_value), at: notionDate(o.data_received_at) }))
+    .filter(o => o.at).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 20);
+  const data = { name: def.name, at: Date.now(), items };
+  notionHistCache[def.hw] = { at: Date.now(), data };
+  return data;
+}// Each tick reads only /sensor/listeners with If-None-Match; /sensors (UUIDs and last_reported_at) every 5 minutes.
 async function notionState(env) {
   const now = Date.now();
   // Several phones polling at once share one reading.
@@ -2180,6 +2214,15 @@ async function notionState(env) {
     if (!notionSensors || now - notionSensorsAt > 300e3) {
       notionSensors = (await (await notionFetch(env, kv, '/sensors')).json())?.sensors || [];
       notionSensorsAt = now; changed = true;
+      // The bridge is read together with /sensors, every 5 minutes; if it fails the sensors are still shown.
+      try {
+        const br = await notionFetch(env, kv, '/base_stations', {}, { soft: true });
+        const bs = br.ok ? (await br.json().catch(() => null))?.base_stations : null;
+        if (Array.isArray(bs)) {
+          const b = bs.find(x => x && (x.id === NOTION_BRIDGE.id || x.hardware_id === NOTION_BRIDGE.hw));
+          notionBridge = b ? { found: true, missingAt: notionDate(b.missing_at) } : { found: false };
+        }
+      } catch {}
     }
     const r = await notionFetch(env, kv, '/sensor/listeners', notionEtag && notionListeners ? { 'if-none-match': notionEtag } : {});
     if (r.status !== 304) { notionListeners = (await r.json())?.listeners || []; notionEtag = r.headers.get('etag'); changed = true; }
@@ -2750,7 +2793,12 @@ export default {
       }
       if (path === '/notion') {
         if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
-        try { return json(await notionState(env)); }
+        try { return json({ ...await notionState(env), bridge: notionBridge }); }
+        catch (e) { return json({ error: e.message }, 502); }
+      }
+      if (path === '/notion/history') {
+        if (req.method !== 'GET') return json({ error: 'método no permitido' }, 405);
+        try { return json(await notionHistory(env, new URL(req.url).searchParams.get('name'))); }
         catch (e) { return json({ error: e.message }, 502); }
       }
       if (path === '/switchbot/meters') {
