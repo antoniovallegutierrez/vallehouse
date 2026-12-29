@@ -343,6 +343,7 @@ input,select{max-width:100%}
     <button class="card" data-v="access"><div class="ic"><img src="icons/admin.png" alt=""></div><div class="t">Accesos</div><div class="d">Aparatos e invitaciones</div></button>
     <button class="card" data-v="alarmcfg"><div class="ic"><img src="icons/alarma.svg" alt=""></div><div class="t">Alarma</div><div class="d">Horario por día</div></button>
     <button class="card" data-v="notifycfg"><div class="ic"><img src="icons/notificaciones.png" alt=""></div><div class="t">Notificaciones</div><div class="d">Qué recibe cada usuario</div></button>
+<button class="card" data-v="notioncfg"><div class="ic"><img src="icons/notion.svg" alt=""></div><div class="t">Notion</div><div class="d">Recalibrar puertas</div></button>
   </div>
   </section>
   <section id="v_alarm" hidden>
@@ -366,6 +367,12 @@ input,select{max-width:100%}
   <div id="acDays"></div>
   <button id="acSave">Guardar horario</button>
   <div class="alog note">Si la hora de fin es anterior a la de inicio, la alarma sigue activa hasta esa hora del día siguiente.</div>
+  </section>
+  <section id="v_notioncfg" hidden>
+  <h2>Recalibrar Notion</h2>
+  <div class="alog" id="ncState" role="status" aria-live="polite">Consultando Notion…</div>
+  <div id="ncBox"></div>
+  <div class="alog note">Úsalo solo si la puerta marca mal abierta o cerrada. Antes de pulsar, cierra la puerta y no la abras hasta que termine (1–5 minutos). Se actualiza cada 5 segundos.</div>
   </section>
   <section id="v_google" hidden>
   <h2>Google Home</h2>
@@ -554,6 +561,6 @@ input,select{max-width:100%}
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

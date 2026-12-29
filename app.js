@@ -245,7 +245,7 @@ async function setEco(v) {
 }
 function showView(v) {
   if (v !== view) for (const c of apiStreams) c.abort();
-  if ((v === 'admin' || v === 'audit' || v === 'access' || v === 'alarmcfg' || v === 'notifycfg') && session()?.user !== 'antonio') v = 'home';
+  if ((v === 'admin' || v === 'audit' || v === 'access' || v === 'alarmcfg' || v === 'notifycfg' || v === 'notioncfg') && session()?.user !== 'antonio') v = 'home';
   if (v !== 'heating' && !scheduleSaving) { $('schedForm').hidden = true; scEditing = null; }
   if (v !== 'portal' && !scheduleSaving) { $('cmForm').hidden = true; cmEditing = null; }
   view = v;
@@ -268,6 +268,7 @@ function showView(v) {
   $('v_notifications').hidden = v !== 'notifications';
   $('v_freezer').hidden = v !== 'freezer';
   $('v_notion').hidden = v !== 'notion';
+  $('v_notioncfg').hidden = v !== 'notioncfg';
   $('v_velux').hidden = v !== 'velux';
   $('v_miele').hidden = v !== 'miele';
   $('v_placa').hidden = v !== 'placa';
@@ -1022,6 +1023,57 @@ function renderShelly() {
   for (const [, section] of [...groups].sort(([a, x], [b, y]) => a === null ? 1 : b === null ? -1 : x.firstChild.textContent.localeCompare(y.firstChild.textContent, 'es'))) sensors.appendChild(section);
   if (!sensors.childElementCount && shDevices.length) sensors.innerHTML = '<div class="alog note">No hay sensores compatibles en tu cuenta de Shelly.</div>';
   $('shOtherTitle').hidden = !other.childElementCount;
+}
+const NC_GUIDE = {
+  initiating_resync: 'Iniciando recalibración: mantén la puerta cerrada y quieta (no la abras).',
+  calibrating_resync: 'Calibrando: mantén la puerta cerrada y quieta (1–5 min) hasta que termine.',
+  closed: 'Recalibración completada. Ya puedes abrir y cerrar la puerta con normalidad.',
+  open: 'Recalibración completada. Ya puedes abrir y cerrar la puerta con normalidad.'
+};
+let ncLoading = false, ncBusy = '', ncAsked = {}, ncSeen = {};
+async function loadNotionCfg() {
+  if (ncLoading || !session()) return;
+  ncLoading = true;
+  try {
+    const list = (await api('/notion')).sensors || [];
+    const box = $('ncBox'); box.replaceChildren();
+    for (const s of list) {
+      const v = s.door?.value || '', running = v === 'initiating_resync' || v === 'calibrating_resync';
+      const settled = v === 'open' || v === 'closed';
+      if (running) { ncSeen[s.name] = 'running'; ncAsked[s.name] = 0; }
+      else if (settled && ncSeen[s.name] === 'running') ncSeen[s.name] = 'done';
+      // Notion may take a few seconds to report the new state; give up waiting after 3 minutes.
+      if (ncAsked[s.name] && Date.now() - ncAsked[s.name] > 180e3) { ncAsked[s.name] = 0; ncSeen[s.name] = 'late'; }
+      const dev = document.createElement('div'); dev.className = 'sndev';
+      const h = document.createElement('div'); h.className = 'sndevh';
+      const nm = document.createElement('b'); nm.textContent = s.name;
+      const st = document.createElement('span'); st.className = 'note';
+      st.textContent = !s.found ? 'No encontrado en Notion' : 'Puerta: ' + ({ open: 'abierta', closed: 'cerrada', initiating_resync: 'iniciando recalibración', calibrating_resync: 'calibrando' }[v] || s.door?.text || '—');
+      h.append(nm, st); dev.appendChild(h);
+      const guide = document.createElement('div'); guide.className = 'alog' + (running ? '' : ' note');
+      // The completion message only makes sense after seeing a recalibration run in this session.
+      guide.textContent = running ? NC_GUIDE[v] : ncAsked[s.name] ? 'Recalibración solicitada. Esperando a que Notion la inicie… No abras la puerta.' : ncSeen[s.name] === 'done' && settled ? NC_GUIDE[v] : ncSeen[s.name] === 'late' ? 'Notion no ha confirmado que empezara la recalibración. Compruébalo en la app de Notion antes de repetirla.' : '';
+      if (guide.textContent) dev.appendChild(guide);
+      const b = document.createElement('button'); b.textContent = running ? 'Recalibrando…' : ncBusy === s.name ? 'Enviando…' : 'Recalibrar puerta';
+      b.disabled = !s.found || running || !!ncBusy || !!ncAsked[s.name];
+      b.onclick = () => notionResync(s.name);
+      dev.appendChild(b); box.appendChild(dev);
+    }
+    $('ncState').textContent = 'Actualizado a las ' + new Date().toLocaleTimeString('es-ES');
+  } catch (e) {
+    if (e.message !== 'login') $('ncState').textContent = 'No disponible: ' + e.message;
+  } finally { ncLoading = false; }
+}
+async function notionResync(name) {
+  if (ncBusy || session()?.user !== 'antonio') return;
+  if (!confirm('Recalibrar la puerta de «' + name + '».\n\nAsegúrate de que la puerta está cerrada y no la abras durante 1–5 minutos mientras se recalibra.')) return;
+  ncBusy = name; loadNotionCfg();
+  try {
+    await api('/admin/notion/resync', { method: 'POST', body: JSON.stringify({ name }) });
+    ncAsked[name] = Date.now(); ncSeen[name] = '';
+    status('Recalibración iniciada en «' + name + '». No abras la puerta.');
+  } catch (e) { if (e.message !== 'login') status('No se pudo recalibrar: ' + e.message, true); }
+  finally { ncBusy = ''; loadNotionCfg(); }
 }
 let ntLoading = false, ntShown = '';
 async function loadNotion() {
@@ -2533,6 +2585,7 @@ for (const c of document.querySelectorAll('.card[data-v]')) c.onclick = () => {
   if (c.dataset.v === 'notifications') loadPush();
   if (c.dataset.v === 'freezer') loadFreezer(true);
   if (c.dataset.v === 'notion') loadNotion();
+  if (c.dataset.v === 'notioncfg') loadNotionCfg();
   if (mieleView(c.dataset.v)) loadMiele();
 };
 $('back').onclick = () => { showView('home'); status(''); homeStatus(); };
@@ -2557,6 +2610,7 @@ function refreshVisible() {
   else if (view === 'home') homeStatus();
   else if (view === 'freezer') loadFreezer();
   else if (view === 'notion') loadNotion();
+  else if (view === 'notioncfg') loadNotionCfg();
   else if (view === 'portal') { loadCm(); loadHistory(); }
   else if (view === 'tedee') loadTedee();
   else if (view === 'switchbot' || view === 'awning') loadBots();
@@ -2586,7 +2640,7 @@ setInterval(() => { if (view === 'lights' && !document.hidden && session() && !h
 setInterval(() => { if (view === 'home' && !document.hidden && session()) homeStatus(); }, 60000);
 setInterval(() => { if (view === 'home' && !document.hidden && session()) placaStatus().catch(() => {}); }, 30000);
 setInterval(() => { if (view === 'freezer' && !document.hidden && session()) loadFreezer(); }, 60000);
-setInterval(() => { if (view === 'notion' && !document.hidden && session()) loadNotion(); }, 5000);
+setInterval(() => { if (view === 'notion' && !document.hidden && session()) loadNotion(); if (view === 'notioncfg' && !document.hidden && session()) loadNotionCfg(); }, 5000);
 setInterval(() => { if (view === 'velux' && !document.hidden && session() && !vxBusy) loadVelux(); }, 60000);
 setInterval(() => { if (view === 'portal' && !document.hidden && session()) { loadCm(); loadHistory(); } }, 60000);
 setInterval(() => { if (view === 'tedee' && !document.hidden && session()) loadTedee(); }, 60000);

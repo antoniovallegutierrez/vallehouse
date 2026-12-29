@@ -1924,7 +1924,7 @@ async function veluxSet(env, home, tz, modules, legacyFirst) {
   }
   throw last;
 }
-// Notion (legacy API): read-only. Only GET endpoints after sign_in; never bridge writes or resync.
+// Notion (legacy API): polling only reads (GET); the single write is the manual door recalibration from Admin.
 const NOTION_API = 'https://api.getnotion.com/api';
 const NOTION_SENSORS = [{ name: 'Congelador', hw: '0x70b3d53da0092263' }, { name: 'Despensa puerta terraza', hw: '0x70b3d53da00942f9' }];
 let notionToken = null, notionBlockedUntil = 0, notionPauseUntil = 0, notionCache = null;
@@ -1943,10 +1943,10 @@ async function notionSignIn(env, kv) {
   try { await kv.put('notion_token', t); } catch {}
   return t;
 }
-async function notionFetch(env, kv, path, extra = {}) {
+async function notionFetch(env, kv, path, extra = {}, init = {}) {
   let token = notionToken || await kv.get('notion_token') || await notionSignIn(env, kv);
   for (let i = 0; i < 2; i++) {
-    const r = await fetch(NOTION_API + path, { headers: { authorization: 'Token token=' + token, accept: 'application/json', ...extra } });
+    const r = await fetch(NOTION_API + path, { ...init, headers: { authorization: 'Token token=' + token, accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}), ...extra } });
     if (r.status === 401 && i === 0) { notionToken = null; token = await notionSignIn(env, kv); continue; }
     if (r.status === 429) { notionPauseUntil = Date.now() + 30e3; throw new Error('Notion pide esperar; se reintentará en 30 s'); }
     if (r.status !== 304 && !r.ok) throw new Error('Notion ' + r.status);
@@ -1970,6 +1970,34 @@ function notionMap() {
       battery: bat ? { state: txt(bat.status_localized?.state) } : null
     };
   });
+}
+const NOTION_RESYNC = new Set(['initiating_resync', 'calibrating_resync']);
+const notionResyncAt = {};
+// Manual door recalibration from Admin: the only Notion write, never automatic.
+async function notionResync(env, name) {
+  const def = NOTION_SENSORS.find(d => d.name === name);
+  if (!def) throw new Error('Sensor no válido');
+  if (Date.now() < notionPauseUntil) throw new Error('Notion pide esperar; inténtalo en 30 s');
+  if (Date.now() - (notionResyncAt[def.hw] || 0) < 120e3) throw new Error('Ya se pidió una recalibración hace menos de 2 minutos');
+  const kv = mieleKV(env);
+  // Fresh read so a recalibration already running is never launched twice.
+  notionSensors = (await (await notionFetch(env, kv, '/sensors')).json())?.sensors || []; notionSensorsAt = Date.now();
+  const r = await notionFetch(env, kv, '/sensor/listeners');
+  notionListeners = (await r.json())?.listeners || []; notionEtag = r.headers.get('etag'); notionCache = null;
+  const s = notionSensors.find(x => x && x.hardware_id === def.hw);
+  const door = s?.uuid && notionListeners.find(l => l && l.sensor_id === s.uuid && l.definition_id === 6);
+  if (!door || door.id == null) throw new Error('No encuentro la puerta de este sensor en Notion');
+  const sensorId = String(s.uuid), doorId = String(door.id);
+  if (!/^[\w-]{1,64}$/.test(sensorId) || !/^[\w-]{1,64}$/.test(doorId)) throw new Error('Identificadores de Notion no válidos');
+  if (NOTION_RESYNC.has(door.insights?.primary?.value)) throw new Error('Ya se está recalibrando');
+  notionResyncAt[def.hw] = Date.now();
+  try {
+    await notionFetch(env, kv, '/sensor/listeners/' + doorId + '/state', {}, { method: 'PUT', body: JSON.stringify({ state: 'stuck_open' }) });
+  } catch (e) { delete notionResyncAt[def.hw]; throw e; }
+  try {
+    await notionFetch(env, kv, '/sensors/' + sensorId + '/resync', {}, { method: 'PUT', body: '{}' });
+  } catch (e) { delete notionResyncAt[def.hw]; throw new Error('Se marcó el desajuste pero no se pudo iniciar la recalibración (' + e.message + '). Vuelve a intentarlo.'); }
+  finally { notionCache = null; notionEtag = null; }
 }
 // Each tick reads only /sensor/listeners with If-None-Match; /sensors (UUIDs and last_reported_at) every 5 minutes.
 async function notionState(env) {
@@ -2154,6 +2182,18 @@ export default {
         await env.AUDIT.put('alarm_cfg', JSON.stringify({ days }));
         await logAct(env, user, 'actualizó el horario de la alarma (' + days.filter(d => d.on).length + ' días)');
         return json({ days });
+      }
+      if (path === '/admin/notion/resync') {
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
+        const name = String((await req.json().catch(() => ({}))).name || '');
+        try {
+          await notionResync(env, name);
+          await logAct(env, user, 'inició la recalibración de la puerta Notion «' + name.slice(0, 40) + '»');
+          return json({ ok: true });
+        } catch (e) {
+          await logAct(env, user, 'no se pudo recalibrar Notion «' + name.slice(0, 40) + '»: ' + e.message);
+          return json({ error: e.message }, 502);
+        }
       }
       if (path === '/admin/invite') {
         if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
