@@ -1927,7 +1927,7 @@ async function veluxSet(env, home, tz, modules, legacyFirst) {
 }
 // Notion (legacy API): polling only reads (GET); the single write is the manual door recalibration from Admin.
 const NOTION_API = 'https://api.getnotion.com/api';
-const NOTION_SENSORS = [{ name: 'Congelador', hw: '0x70b3d53da0092263' }, { name: 'Despensa puerta terraza', hw: '0x70b3d53da00942f9' }];
+const NOTION_SENSORS = [{ name: 'Congelador', hw: '0x70b3d53da0092263' }, { name: 'Despensa puerta terraza', hw: '0x70b3d53da00942f9' }, { name: 'Puerta Entrada', hw: '0x70b3d53da0094309' }];
 let notionToken = null, notionBlockedUntil = 0, notionPauseUntil = 0, notionCache = null;
 let notionSensors = null, notionSensorsAt = 0, notionEtag = null, notionListeners = null;
 const NOTION_TIMEOUT = 8000, NOTION_SIGNIN_GAP = 600e3, NOTION_BAD_LOGIN_MS = 6 * 3600e3;
@@ -2020,7 +2020,7 @@ function notionMap() {
     };
   });
 }
-const NOTION_RESYNC = new Set(['initiating_resync', 'calibrating_resync']);
+const NOTION_RESYNC = new Set(['initiating_resync', 'calibrating_init', 'calibrating_resync']);
 const notionResyncAt = {};
 // Manual door recalibration from Admin: the only Notion write, never automatic.
 async function notionResync(env, name) {
@@ -2103,7 +2103,7 @@ async function watchNotion(env, scheduledTime = Date.now()) {
           // Keyed by listener, so a sensor with more than one door listener never mixes them up.
           const key = l.id != null ? 'l:' + l.id : id, prev = doors[key], at = Date.parse(l.insights?.primary?.data_received_at), real = Number.isFinite(at);
           // During a recalibration the state is unreliable; the first reading after it is taken silently.
-          if (v === 'initiating_resync' || v === 'calibrating_resync') { if (prev && !prev.resync) doors[key] = { ...prev, resync: true }; continue; }
+          if (NOTION_RESYNC.has(v)) { if (prev && !prev.resync) doors[key] = { ...prev, resync: true }; continue; }
           if (v !== 'open' && v !== 'closed') continue;
           if (!prev || prev.resync) { doors[key] = { v, since: real ? at : null }; continue; }
           if (prev.v !== v) {

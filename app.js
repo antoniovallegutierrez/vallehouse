@@ -1026,6 +1026,7 @@ function renderShelly() {
 }
 const NC_GUIDE = {
   initiating_resync: 'Iniciando recalibración: mantén la puerta cerrada y quieta (no la abras).',
+  calibrating_init: 'Calibrando: mantén la puerta cerrada y quieta (1–5 min) hasta que termine.',
   calibrating_resync: 'Calibrando: mantén la puerta cerrada y quieta (1–5 min) hasta que termine.',
   closed: 'Recalibración completada. Ya puedes abrir y cerrar la puerta con normalidad.',
   open: 'Recalibración completada. Ya puedes abrir y cerrar la puerta con normalidad.'
@@ -1038,7 +1039,7 @@ async function loadNotionCfg() {
     const list = (await api('/notion')).sensors || [];
     const box = $('ncBox'); box.replaceChildren();
     for (const s of list) {
-      const v = s.door?.value || '', running = v === 'initiating_resync' || v === 'calibrating_resync';
+      const v = s.door?.value || '', running = v === 'initiating_resync' || v === 'calibrating_init' || v === 'calibrating_resync';
       const settled = v === 'open' || v === 'closed';
       if (running) { ncSeen[s.name] = 'running'; ncAsked[s.name] = 0; }
       else if (settled && ncSeen[s.name] === 'running') ncSeen[s.name] = 'done';
@@ -1048,7 +1049,7 @@ async function loadNotionCfg() {
       const h = document.createElement('div'); h.className = 'sndevh';
       const nm = document.createElement('b'); nm.textContent = s.name;
       const st = document.createElement('span'); st.className = 'note';
-      st.textContent = !s.found ? 'No encontrado en Notion' : 'Puerta: ' + ({ open: 'abierta', closed: 'cerrada', initiating_resync: 'iniciando recalibración', calibrating_resync: 'calibrando' }[v] || s.door?.text || '—');
+      st.textContent = !s.found ? 'No encontrado en Notion' : 'Puerta: ' + ({ open: 'abierta', closed: 'cerrada', initiating_resync: 'iniciando recalibración', calibrating_init: 'calibrando', calibrating_resync: 'calibrando' }[v] || s.door?.text || '—');
       h.append(nm, st); dev.appendChild(h);
       const guide = document.createElement('div'); guide.className = 'alog' + (running ? '' : ' note');
       // The completion message only makes sense after seeing a recalibration run in this session.
@@ -1093,7 +1094,7 @@ async function loadNotion() {
     const bat = { high: 'Alta', medium: 'Media', low: 'Baja', critical: 'Crítica' };
     for (const s of list) {
       if (!s.found) { smDevice(box, s.name, 'No encontrado en tu cuenta de Notion', false, []); continue; }
-      const open = s.door?.value === 'open', closed = s.door?.value === 'closed', calibrating = /resync/.test(s.door?.value || '');
+      const open = s.door?.value === 'open', closed = s.door?.value === 'closed', calibrating = /resync|calibrating_init/.test(s.door?.value || '');
       const missing = s.connection?.value === 'missing';
       const b = String(s.battery?.state || '');
       const tiles = [
