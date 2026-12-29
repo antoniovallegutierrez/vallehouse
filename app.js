@@ -2816,4 +2816,5 @@ if (creds() && session()) {
   if (target === 'google') { showView(target); loadGoogle(); }
   if (target === 'smoke') { showView(target); loadSmoke(); }
   if (target === 'alarm') { showView(target); loadAlarm(); }
+  if (target === 'notion') { showView(target); loadNotion(); }
 }

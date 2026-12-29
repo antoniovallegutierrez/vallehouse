@@ -16,12 +16,12 @@ if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWo
       icon: new URL('icon.png', self.registration.scope).href,
       tag: String(d.tag || 'vallehouse').slice(0, 100),
       requireInteraction: d.urgent === true, renotify: d.urgent === true, vibrate: d.urgent === true ? [300, 150, 300, 150, 300] : undefined,
-      data: { view: ['portal', 'alarm', 'placa'].includes(d.view) ? d.view : 'heating' }
+      data: { view: ['portal', 'alarm', 'placa', 'notion'].includes(d.view) ? d.view : 'heating' }
     }));
   });
   self.addEventListener('notificationclick', event => {
     event.notification.close();
-    const view = ['portal', 'alarm', 'placa'].includes(event.notification.data?.view) ? event.notification.data.view : 'heating';
+    const view = ['portal', 'alarm', 'placa', 'notion'].includes(event.notification.data?.view) ? event.notification.data.view : 'heating';
     const url = self.registration.scope + '?v=' + view;
     event.waitUntil((async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -1721,7 +1721,8 @@ const NOTIFY_CATS = [
   ['alarm', '🚨 Alarma'], ['ring', '🔔 Llaman al telefonillo'], ['door', '🔓 Puerta sin cerrar con llave'],
   ['portalSched', 'Horarios del telefonillo'], ['heatSched', 'Horarios de calefacción'], ['heatErr', '⚠️ Errores de calefacción y habitación fría'],
   ['freezer', '🧊 Congelador'], ['hob', '🔥 Placa encendida y apagada'], ['miele', '🧺 Miele: programa terminado'],
-  ['co2', '🌬️ CO₂ alto'], ['power', '⚡ Corte de luz y aparatos sin conexión'], ['battery', '🔋 Batería baja']
+  ['co2', '🌬️ CO₂ alto'], ['power', '⚡ Corte de luz y aparatos sin conexión'], ['battery', '🔋 Batería baja'],
+  ['notion', '🚪 Puertas de los sensores Notion']
 ];
 const NOTIFY_REQUIRED = ['alarm', 'ring'];
 function notifyOff(raw, env) {
@@ -1929,29 +1930,77 @@ const NOTION_API = 'https://api.getnotion.com/api';
 const NOTION_SENSORS = [{ name: 'Congelador', hw: '0x70b3d53da0092263' }, { name: 'Despensa puerta terraza', hw: '0x70b3d53da00942f9' }];
 let notionToken = null, notionBlockedUntil = 0, notionPauseUntil = 0, notionCache = null;
 let notionSensors = null, notionSensorsAt = 0, notionEtag = null, notionListeners = null;
-async function notionSignIn(env, kv) {
+const NOTION_TIMEOUT = 8000, NOTION_SIGNIN_GAP = 600e3, NOTION_BAD_LOGIN_MS = 6 * 3600e3;
+let notionSignInAt = 0;
+const notionCount = ctr => { if (ctr) ctr.n++; };
+const notionTag = s => 'notion-' + [...String(s)].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261).toString(36);
+// Protecting the Notion account comes first. The app and the door watch run in separate instances, so every limit
+// below is shared through KV; when KV cannot record a sign-in, no sign-in happens at all.
+async function notionPausedUntil(kv) {
+  let until = notionPauseUntil;
+  try { const p = JSON.parse(await kv.get('notion_pause') || 'null'); if (p && p.until > until) until = p.until; } catch {}
+  return until;
+}
+async function notionBackoff(kv, r) {
+  // Retry-After is honoured; otherwise each 429 within the hour waits four times longer: 30 s, 2 min, 8 min, then 30 min.
+  let prev = null;
+  try { prev = JSON.parse(await kv.get('notion_pause') || 'null'); } catch {}
+  const n = prev && Date.now() - prev.at < 3600e3 ? prev.n + 1 : 1;
+  const raw = r?.headers?.get('retry-after') || '', secs = Number(raw), date = Date.parse(raw);
+  const asked = Number.isFinite(secs) && secs > 0 ? secs * 1000 : Number.isFinite(date) ? date - Date.now() : 0;
+  const wait = Math.min(Math.max(asked, Math.min(30e3 * 4 ** (n - 1), 1800e3)), NOTION_BAD_LOGIN_MS);
+  notionPauseUntil = Date.now() + wait;
+  try { await kv.put('notion_pause', JSON.stringify({ until: notionPauseUntil, at: Date.now(), n }), { expirationTtl: Math.ceil(wait / 1000) + 3600 }); } catch {}
+  return new Error('Notion pide esperar; se reintentará a las ' + notionClock(notionPauseUntil));
+}
+async function notionSignIn(env, kv, ctr) {
   if (!env.NOTION_EMAIL || !env.NOTION_PASSWORD) throw new Error('Faltan NOTION_EMAIL y NOTION_PASSWORD en Cloudflare');
-  // Repeated failed sign-ins could get the Notion account locked, so pause after a rejection.
-  if (Date.now() < notionBlockedUntil) throw new Error('Notion rechazó el usuario o la contraseña; se reintentará en unos minutos');
-  const r = await fetch(NOTION_API + '/users/sign_in', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sessions: { email: env.NOTION_EMAIL, password: env.NOTION_PASSWORD } }) });
-  if (r.status === 429) { notionPauseUntil = Date.now() + 30e3; throw new Error('Notion pide esperar; se reintentará en 30 s'); }
-  if (r.status === 401 || r.status === 403 || r.status === 422) { notionBlockedUntil = Date.now() + 600e3; throw new Error('Notion rechazó el usuario o la contraseña'); }
-  if (!r.ok) throw new Error('Notion ' + r.status);
+  if (Date.now() < notionBlockedUntil || await kv.get('notion_block')) throw new Error('Notion rechazó el usuario o la contraseña; no se reintenta en 6 horas para no bloquear la cuenta');
+  if (Date.now() < await notionPausedUntil(kv)) throw new Error('Notion pide esperar');
+  const last = Math.max(notionSignInAt, Number(await kv.get('notion_signin_at')) || 0);
+  if (Date.now() - last < NOTION_SIGNIN_GAP) throw new Error('Notion: se entró hace poco; se reintentará en unos minutos');
+  // If KV cannot record this attempt, the next run would not know about it and could sign in every minute.
+  try { await kv.put('notion_signin_at', String(Date.now()), { expirationTtl: 900 }); }
+  catch { throw new Error('Notion: no se puede registrar el acceso; no se entra para proteger la cuenta'); }
+  notionSignInAt = Date.now();
+  notionCount(ctr);
+  let r;
+  try { r = await fetch(NOTION_API + '/users/sign_in', { method: 'POST', signal: AbortSignal.timeout(NOTION_TIMEOUT), headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sessions: { email: env.NOTION_EMAIL, password: env.NOTION_PASSWORD } }) }); }
+  catch { notionPauseUntil = Date.now() + 30e3; throw new Error('Notion no responde'); }
+  if (r.status === 429) throw await notionBackoff(kv, r);
+  if (r.status === 401 || r.status === 403 || r.status === 422) {
+    notionBlockedUntil = Date.now() + NOTION_BAD_LOGIN_MS;
+    try { await kv.put('notion_block', '1', { expirationTtl: NOTION_BAD_LOGIN_MS / 1000 }); } catch {}
+    throw new Error('Notion rechazó el usuario o la contraseña; no se reintenta en 6 horas para no bloquear la cuenta');
+  }
+  if (!r.ok) { notionPauseUntil = Date.now() + 30e3; throw new Error('Notion ' + r.status); }
   const t = (await r.json().catch(() => null))?.session?.authentication_token;
   if (typeof t !== 'string' || !t) throw new Error('Notion no devolvió una sesión');
   notionToken = t;
   try { await kv.put('notion_token', t); } catch {}
   return t;
 }
-async function notionFetch(env, kv, path, extra = {}, init = {}) {
-  let token = notionToken || await kv.get('notion_token') || await notionSignIn(env, kv);
+async function notionFetch(env, kv, path, extra = {}, init = {}, ctr) {
+  if (Date.now() < await notionPausedUntil(kv)) throw new Error('Notion pide esperar; se reintentará en unos minutos');
+  let token = notionToken || await kv.get('notion_token') || await notionSignIn(env, kv, ctr);
   for (let i = 0; i < 2; i++) {
-    const r = await fetch(NOTION_API + path, { ...init, headers: { authorization: 'Token token=' + token, accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}), ...extra } });
-    if (r.status === 401 && i === 0) { notionToken = null; token = await notionSignIn(env, kv); continue; }
-    if (r.status === 429) { notionPauseUntil = Date.now() + 30e3; throw new Error('Notion pide esperar; se reintentará en 30 s'); }
-    if (r.status !== 304 && !r.ok) throw new Error('Notion ' + r.status);
+    notionCount(ctr);
+    let r;
+    try { r = await fetch(NOTION_API + path, { ...init, signal: AbortSignal.timeout(NOTION_TIMEOUT), headers: { authorization: 'Token token=' + token, accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}), ...extra } }); }
+    catch { notionPauseUntil = Date.now() + 30e3; throw new Error('Notion no responde'); }
+    if (r.status === 401 && i === 0) {
+      notionToken = null;
+      // The app and the door watch run separately; reuse a token the other one just renewed instead of signing in again.
+      const saved = await kv.get('notion_token');
+      token = saved && saved !== token ? (notionToken = saved) : await notionSignIn(env, kv, ctr);
+      continue;
+    }
+    if (r.status === 429) throw await notionBackoff(kv, r);
+    // Any other error also slows down, so an outage at Notion is not met with a request every 5 seconds.
+    if (r.status !== 304 && !r.ok) { notionPauseUntil = Date.now() + 30e3; throw new Error('Notion ' + r.status); }
     return r;
   }
+  throw new Error('Notion 401');
 }
 function notionMap() {
   const txt = v => v == null || v === '' ? null : String(v).slice(0, 80);
@@ -1977,7 +2026,7 @@ const notionResyncAt = {};
 async function notionResync(env, name) {
   const def = NOTION_SENSORS.find(d => d.name === name);
   if (!def) throw new Error('Sensor no válido');
-  if (Date.now() < notionPauseUntil) throw new Error('Notion pide esperar; inténtalo en 30 s');
+  if (Date.now() < await notionPausedUntil(mieleKV(env))) throw new Error('Notion está en pausa para proteger la cuenta; inténtalo en unos minutos');
   if (Date.now() - (notionResyncAt[def.hw] || 0) < 120e3) throw new Error('Ya se pidió una recalibración hace menos de 2 minutos');
   const kv = mieleKV(env);
   // Fresh read so a recalibration already running is never launched twice.
@@ -1999,16 +2048,120 @@ async function notionResync(env, name) {
   } catch (e) { delete notionResyncAt[def.hw]; throw new Error('Se marcó el desajuste pero no se pudo iniciar la recalibración (' + e.message + '). Vuelve a intentarlo.'); }
   finally { notionCache = null; notionEtag = null; }
 }
+// Door watch for every Notion sensor with a door listener, in its own cron so it does not share the 50-subrequest budget.
+const NOTION_CRONS = ['*/1 * * * *', '0-59 * * * *'];
+const notionLabel = s => NOTION_SENSORS.find(d => d.hw === s.hardware_id)?.name || String(s.name || 'Sensor Notion').replace(/\s+sensor$/i, '').slice(0, 40);
+const notionClock = ts => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(ts));
+const notionSpan = ms => ms < 60e3 ? Math.max(1, Math.round(ms / 1000)) + ' s' : ms < 3600e3 ? Math.round(ms / 60e3) + ' min' : Math.floor(ms / 3600e3) + ' h ' + Math.round(ms % 3600e3 / 60e3) + ' min';
+async function watchNotion(env, scheduledTime = Date.now()) {
+  if (!env.NOTION_EMAIL || !env.NOTION_PASSWORD || !auditOk(env)) return;
+  const kv = env.AUDIT, ctr = { n: 0 }, raw = {};
+  let kvFull = false;
+  const load = async k => { raw[k] = await kv.get(k) || '{}'; try { return JSON.parse(raw[k]); } catch { return {}; } };
+  let doors = await load('notion_doors'), names = await load('notion_names'), health = await load('notion_health');
+  const save = async (k, obj) => { const s = JSON.stringify(obj); if (s === raw[k]) return true; try { await kv.put(k, s); raw[k] = s; return true; } catch { kvFull = true; return false; } };
+  // Heartbeat checked by the main cron, which warns if this trigger stops running. Renewed every hour, well before it expires, so there is never a gap.
+  try {
+    const beat = Number(await kv.get('notion_alive')) || 0;
+    if (Date.now() - beat > 3600e3) { await kv.put('notion_alive', String(Date.now()), { expirationTtl: 5400 }); if (!await kv.get('notion_watch_on')) await kv.put('notion_watch_on', '1'); }
+  } catch { kvFull = true; }
+  const until = Date.now() + Number(env.NOTION_WINDOW_MS ?? 48000), every = Number(env.NOTION_POLL_MS ?? 10000);
+  let etag = null, ok = false, lastErr = '', phones = 8;
+  const send = async (title, body, opts) => { const n = await notifySchedules(env, title, body, 'notion', opts); ctr.n += n; phones = Math.max(phones, n); };
+  for (;;) {
+    // Free plan: 50 outgoing requests per run, each phone notified counts as one; keep room for one more notice and the health alert.
+    if (ctr.n + 3 + 2 * phones > 48) break;
+    try {
+      const r = await notionFetch(env, kv, '/sensor/listeners', etag ? { 'if-none-match': etag } : {}, {}, ctr);
+      ok = true;
+      if (r.status !== 304) {
+        const listeners = (await r.json())?.listeners || [];
+        etag = r.headers.get('etag');
+        const own = listeners.filter(l => l && l.sensor_id != null && (l.definition_id === 6 || l.definition_id === 10));
+        // Names come from /sensors only when a new sensor appears, so new Notion sensors are watched automatically.
+        if (own.some(l => !names[l.sensor_id])) {
+          const sensors = (await (await notionFetch(env, kv, '/sensors', {}, {}, ctr)).json())?.sensors || [];
+          names = Object.fromEntries(sensors.filter(s => s && s.uuid).map(s => [String(s.uuid), notionLabel(s)]));
+          // A listener of a sensor that is no longer listed gets a generic name once, instead of asking for /sensors on every check.
+          for (const l of own) names[l.sensor_id] ??= 'Sensor Notion';
+          await save('notion_names', names);
+        }
+        const events = [], wasMissing = new Set(Object.keys(doors).filter(k => k.startsWith('m:') && doors[k] === true).map(k => k.slice(2)));
+        const nowMissing = new Set(own.filter(l => l.definition_id === 10 && l.insights?.primary?.value === 'missing').map(l => String(l.sensor_id)));
+        for (const l of own) {
+          const id = String(l.sensor_id), name = names[id] || 'Sensor Notion', v = l.insights?.primary?.value;
+          if (l.definition_id === 10) {
+            if (v !== 'missing' && v !== 'not_missing') continue;
+            const k = 'm:' + id, miss = v === 'missing';
+            if (doors[k] !== undefined && doors[k] !== miss) events.push(miss ? ['📵 ' + name + ': sensor sin conexión', 'Sus puertas no se vigilan hasta que vuelva.', 'sin conexión', k + miss + Math.floor(Date.now() / 600e3)] : ['📶 ' + name + ': sensor conectado de nuevo', 'Vuelve a vigilarse.', 'conectado', k + miss + Math.floor(Date.now() / 600e3)]);
+            doors[k] = miss; continue;
+          }
+          const prev = doors[id], at = Date.parse(l.insights?.primary?.data_received_at), real = Number.isFinite(at);
+          // During a recalibration the state is unreliable; the first reading after it is taken silently.
+          if (v === 'initiating_resync' || v === 'calibrating_resync') { if (prev && !prev.resync) doors[id] = { ...prev, resync: true }; continue; }
+          if (v !== 'open' && v !== 'closed') continue;
+          if (!prev || prev.resync) { doors[id] = { v, since: real ? at : null }; continue; }
+          if (prev.v !== v) {
+            const when = real ? at : Date.now();
+            doors[id] = { v, since: when };
+            events.push(v === 'open'
+              ? ['🚪 ' + name + ': puerta abierta', 'Se abrió a las ' + notionClock(when) + '.', 'abierta', id + v + when]
+              : ['✅ ' + name + ': puerta cerrada', 'Se cerró a las ' + notionClock(when) + (prev.since && when > prev.since ? ' tras ' + notionSpan(when - prev.since) + ' abierta.' : '.'), 'cerrada', id + v + when]);
+          } else if (real && (!prev.since || at > prev.since + 1000)) {
+            // Same state but a newer change time: the door moved and came back between two checks.
+            // A sensor coming back online may resend its last change, so that case is recorded without a notice.
+            doors[id] = { v, since: at };
+            if (prev.since && !wasMissing.has(id) && !nowMissing.has(id)) events.push(v === 'closed'
+              ? ['🚪 ' + name + ': se abrió y se cerró', 'Apertura corta; se cerró a las ' + notionClock(at) + '.', 'se abrió y se cerró', id + 'b' + v + at]
+              : ['🚪 ' + name + ': se cerró y se volvió a abrir', 'Sigue abierta desde las ' + notionClock(at) + '.', 'se cerró y se volvió a abrir', id + 'b' + v + at]);
+          }
+        }
+        // If the new state cannot be stored (daily KV write limit), the next run would see the same movement again and repeat
+        // the notice every minute until the limit resets, so nothing is sent; Antonio gets an hourly notice instead.
+        if (!await save('notion_doors', doors)) events.length = 0;
+        // One notice per check keeps the run inside the request limit even if every door moves at once.
+        // The tag depends only on the movement, so if two runs overlap or KV returns an older copy, the phone shows it once.
+        if (events.length === 1) await send(events[0][0], events[0][1], { cat: 'notion', tag: notionTag(events[0][3]) });
+        else if (events.length > 1) await send('🚪 Movimiento en varias puertas', events.map(e => e[0].replace(/^\S+ /, '').split(':')[0] + ': ' + e[2]).join(' · '), { cat: 'notion', tag: notionTag(events.map(e => e[3]).join('|')) });
+      }
+    } catch (e) { lastErr = e.message; }
+    if (Date.now() + every >= until) break;
+    await new Promise(r => setTimeout(r, every));
+  }
+  // Only Antonio is told when the watch itself fails for 3 minutes, and again when it recovers.
+  // The state is stored before the notice, so a notice that cannot be remembered is never repeated every minute.
+  const now = Date.now();
+  let notice = null;
+  if (ok) {
+    if (health.alerted) notice = ['✅ Notion: vigilancia de puertas recuperada', 'Vuelve a avisar de los movimientos de las puertas.'];
+    if (health.fail) health = {};
+  } else if (!health.fail) health = { fail: now };
+  else if (!health.alerted && now - health.fail >= 180e3) {
+    notice = ['⚠️ Notion: no se están vigilando las puertas', 'Sin respuesta desde las ' + notionClock(health.fail) + (lastErr ? ' (' + lastErr + ')' : '') + '. Te avisaré cuando se recupere.'];
+    health = { ...health, alerted: true };
+  }
+  if (await save('notion_health', health) && notice) await send(notice[0], notice[1], { only: 'antonio', tag: 'notion-health' });
+  if (kvFull && new Date(scheduledTime).getUTCMinutes() === 0) await send('⚠️ Notion: avisos de puertas en pausa', 'La memoria de Cloudflare ha llegado a su límite diario y no puede guardar el estado de las puertas. Los avisos vuelven solos cuando se reinicie el límite (01:00).', { only: 'antonio', tag: 'notion-kv' });
+}
+// Runs in the main cron: warns Antonio (every 6 h at most) if the Notion trigger has stopped running.
+async function watchNotionAlive(env) {
+  if (!env.NOTION_EMAIL || !env.NOTION_PASSWORD || !auditOk(env)) return;
+  try {
+    if (!await env.AUDIT.get('notion_watch_on') || await env.AUDIT.get('notion_alive') || await env.AUDIT.get('notion_dead_sent')) return;
+    await env.AUDIT.put('notion_dead_sent', '1', { expirationTtl: 21600 });
+    await notifySchedules(env, '⚠️ Notion: vigilancia de puertas parada', 'La tarea automática de Notion lleva más de media hora sin ejecutarse. Revisa en Cloudflare que sigue el disparador */1 * * * *.', 'notion', { only: 'antonio', tag: 'notion-alive' });
+  } catch {}
+}
 // Each tick reads only /sensor/listeners with If-None-Match; /sensors (UUIDs and last_reported_at) every 5 minutes.
 async function notionState(env) {
   const now = Date.now();
   // Several phones polling at once share one reading.
   if (notionCache && now - notionCache.at < 4000) return { sensors: notionCache.data, at: notionCache.at };
-  if (now < notionPauseUntil) {
-    if (notionCache) return { sensors: notionCache.data, at: notionCache.at, paused: true };
-    throw new Error('Notion pide esperar; se reintentará en 30 s');
-  }
   const kv = mieleKV(env);
+  if (now < await notionPausedUntil(kv)) {
+    if (notionCache) return { sensors: notionCache.data, at: notionCache.at, paused: true };
+    throw new Error('Notion pide esperar; se reintentará en unos minutos');
+  }
   try {
     let changed = false;
     if (!notionSensors || now - notionSensorsAt > 300e3) {
@@ -2021,7 +2174,7 @@ async function notionState(env) {
     notionCache = { at: Date.now(), data };
     return { sensors: data, at: notionCache.at };
   } catch (e) {
-    if (Date.now() < notionPauseUntil && notionCache) return { sensors: notionCache.data, at: notionCache.at, paused: true };
+    if (notionCache && Date.now() < await notionPausedUntil(kv)) return { sensors: notionCache.data, at: notionCache.at, paused: true };
     throw e;
   }
 }
@@ -2770,6 +2923,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.all([runSchedules(env), runCmSchedules(env), watchRing(env), collectTedeeManual(env), watchFreezer(env), watchCo2(env), watchBatteries(env), watchDoorNight(env), watchPower(env), watchOnline(env), watchUponor(env), watchMiele(env), watchAlarm(env)]));
+    if (NOTION_CRONS.includes(event.cron)) return ctx.waitUntil(watchNotion(env, event.scheduledTime));
+    ctx.waitUntil(Promise.all([watchNotionAlive(env), runSchedules(env), runCmSchedules(env), watchRing(env), collectTedeeManual(env), watchFreezer(env), watchCo2(env), watchBatteries(env), watchDoorNight(env), watchPower(env), watchOnline(env), watchUponor(env), watchMiele(env), watchAlarm(env)]));
   }
 };
