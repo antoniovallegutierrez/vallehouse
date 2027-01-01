@@ -1,5 +1,5 @@
 const SERVER = 'https://oulitev2.ouman.net';
-const API = 'https://vallehouse.antonio-valle-gutierrez.workers.dev';
+const API = 'https://api.vallehouse.app';
 const PV = 85, ECO = 23, STEP = 0.5;
 const $ = id => document.getElementById(id);
 let sock = null, nextId = 1, pending = {}, rooms = [], timers = {}, eco = 0, connecting = null, view = 'home';
