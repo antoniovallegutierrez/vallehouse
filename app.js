@@ -396,7 +396,7 @@ async function placaStatus() {
   el.classList.toggle('on', on === true);
   el.textContent = !hob ? '—' : on === true ? 'ENCENDIDA' : on === false ? 'Apagada' : 'Sin datos';
 }
-function showLogin() { $('login').hidden = false; $('main').hidden = true; $('back').hidden = true; $('refresh').hidden = true; }
+function showLogin() { $('login').hidden = false; $('main').hidden = true; $('back').hidden = true; $('refresh').hidden = true; alSet(null); renderAlarm(); cmReset(); }
 function showMain() {
   $('login').hidden = true; $('main').hidden = false; showView('home'); status('');
   const s = session();
@@ -2243,34 +2243,82 @@ $('ghClose').onclick = () => { $('ghSheet').hidden = true; };
 $('ghSheet').onclick = e => { if (e.target === $('ghSheet')) $('ghSheet').hidden = true; };
 
 let cm = null, cms = [], cmSchedLoading = false, cmBusy = false, cmRevision = 0;
+let cmTimer = null, cmDeadline = 0, cmAvailable = false, cmLoading = false, cmLastSync = 0, cmError = '';
+function cmReset() { cm = null; cmTimer = null; cmDeadline = 0; cmAvailable = false; cmError = ''; cmRevision++; renderCm(); }
+function cmSet(d) {
+  cm = typeof d.active === 'boolean' ? d.active : null;
+  cmAvailable = d.timerAvailable === true; cmTimer = d.timer || null;
+  cmDeadline = cmTimer ? performance.now() + Math.max(0, Number(cmTimer.remainingMs) || 0) : 0;
+  cmError = ''; cmLastSync = performance.now();
+}
+const cmLeftMs = () => Math.max(0, cmDeadline - performance.now());
 function renderCm() {
   const b = $('cm');
-  b.disabled = cm === null || cmBusy;
+  b.disabled = (cm === null && !cmTimer) || cmBusy;
   b.classList.toggle('on', cm === true); b.classList.toggle('off', cm !== true);
-  $('cmTxt').textContent = cm ? 'Continuo ACTIVADO' : 'Modo continuo';
-  if (cm !== null) $('cmState').textContent = cm ? 'Cada vez que llamen al timbre, el portal se abrirá solo.' : 'Modo continuo desactivado: el portal solo se abre con el botón.';
+  $('cmTxt').textContent = cmTimer ? 'Detener modo de 60 s' : cm ? 'Continuo ACTIVADO' : 'Modo continuo';
+  if (cmError) $('cmState').textContent = cmError;
+  else if (cm !== null) $('cmState').textContent = cm ? 'Cada vez que llamen al timbre, el portal se abrirá solo.' : cmTimer ? 'Esperando confirmación del telefonillo.' : 'Modo continuo desactivado: el portal solo se abre con el botón.';
+  $('cmTimed').disabled = !cmAvailable || cm !== false || cmBusy || !!cmTimer;
+  $('cmTimed').hidden = !!cmTimer;
+  $('cmStop').hidden = !cmTimer; $('cmStop').disabled = cmBusy;
+  $('cmCount').hidden = !cmTimer;
+  $('cmTimerStatus').hidden = !cmTimer;
+  $('cmTimedNote').textContent = !cmAvailable
+    ? 'El modo de 60 segundos necesita configurar CM_TIMER en Cloudflare. Los controles habituales siguen disponibles.'
+    : cm && !cmTimer ? 'El modo continuo ya está activo. Desactívalo antes de iniciar los 60 segundos; no se modificará una activación existente.'
+    : 'El portal se abrirá al llamar al timbre durante 60 segundos. El apagado automático no depende de que la app siga abierta.';
+  if (cmTimer) {
+    const remaining = cmLeftMs(), left = Math.ceil(remaining / 1000);
+    $('cmNum').textContent = String(left);
+    $('cmCount').className = left <= 5 ? 'end' : left <= 20 ? 'mid' : '';
+    $('cmRing').setAttribute('stroke-dashoffset', String(326.73 * (1 - Math.min(1, remaining / 60000))));
+    const text = cmError ? 'Sin conexión para comprobar el estado. El apagado sigue programado en Cloudflare.'
+      : cmTimer.error || (cmTimer.phase === 'stopping' || !left ? 'Tiempo agotado. Confirmando desactivación…'
+        : cmTimer.phase === 'starting' || cm !== true ? 'Activación pendiente de confirmación. Apagado automático programado.'
+        : 'Modo continuo activo. Apagado automático al terminar.');
+    if ($('cmTimerStatus').textContent !== text) $('cmTimerStatus').textContent = text;
+  }
 }
 async function loadCm() {
-  if (cmBusy) return;
+  if (cmBusy || cmLoading) return;
+  cmLoading = true;
   const revision = cmRevision;
-  $('cmState').textContent = 'Consultando…';
+  if (!cmTimer) $('cmState').textContent = 'Consultando…';
   try {
-    const active = !!(await api('/cmode')).active;
+    const d = await api('/cmode');
     if (revision !== cmRevision) return;
-    cm = active;
+    cmSet(d);
   }
-  catch (e) { if (revision !== cmRevision) return; cm = null; if (e.message !== 'login') $('cmState').textContent = 'No disponible: ' + e.message; }
-  renderCm();
+  catch (e) { if (revision !== cmRevision) return; cm = null; cmLastSync = performance.now(); if (e.message !== 'login') cmError = 'No disponible: ' + e.message; }
+  finally { cmLoading = false; renderCm(); }
 }
 $('cm').onclick = async () => {
-  if (cm === null || cmBusy) return;
-  const to = !cm;
+  if ((cm === null && !cmTimer) || cmBusy) return;
+  const to = cmTimer ? false : !cm;
   if (!confirm(to ? '¿Activar el modo continuo? El portal se abrirá cada vez que llamen, hasta que lo desactives.' : '¿Desactivar el modo continuo?')) return;
-  cmBusy = true; cmRevision++; renderCm();
-  try { await api('/cmode', { method: 'POST', body: JSON.stringify({ active: to }) }); cm = to; status(to ? 'Modo continuo activado' : 'Modo continuo desactivado'); }
-  catch (e) { if (e.message !== 'login') status('No se pudo cambiar: ' + e.message, true); }
-  cmBusy = false; renderCm();
+  await changeCm(to);
 };
+async function changeCm(active, timed = false) {
+  if (cmBusy) return;
+  cmBusy = true; cmRevision++; renderCm();
+  try {
+    const body = { active, ...(timed ? { duration: 60, requestId: crypto.randomUUID() } : {}) };
+    const d = await api('/cmode', { method: 'POST', body: JSON.stringify(body) });
+    if (typeof d.active === 'boolean') cmSet(d);
+    else { cm = null; cmError = 'Orden enviada. Consultando el estado real…'; }
+    status(timed ? 'Activación enviada. Apagado automático programado en Cloudflare.' : 'Orden enviada al telefonillo.');
+  }
+  catch (e) { if (e.message !== 'login') status('No se pudo cambiar: ' + e.message, true); }
+  finally { cmBusy = false; renderCm(); await loadCm(); }
+}
+$('cmTimed').onclick = () => { if (!cmBusy && cm === false && cmAvailable && !cmTimer) return changeCm(true, true); };
+$('cmStop').onclick = () => { if (cmTimer) return changeCm(false); };
+setInterval(() => {
+  if (document.hidden || !session() || !cmTimer || view !== 'portal') return;
+  renderCm();
+  if (performance.now() - cmLastSync >= (cmLeftMs() ? 5000 : 2000)) loadCm();
+}, 250);
 async function loadCmSched() {
   if (scheduleSaving) return;
   cmSchedLoading = true; cmEditing = null; $('cmForm').hidden = true;
@@ -2805,7 +2853,9 @@ function alCountDraw(pending) {
 // Re-asked every 10 s so a cancel from another phone shows up here too.
 setInterval(() => { if (!alArmsAt) return; const l = alLeft(); if (l > 0) { renderAlarm(); if (l % 10 === 0 && !alBusy) loadAlarm(); } else { alArmsAt = 0; loadAlarm(); } }, 1000);
 function renderAlarm() {
-  const d = alData; if (!d) return;
+  const d = alData;
+  $('alHome').hidden = !d || !(d.armed || d.sounding);
+  if (!d) { alarmOverlay(); return; }
   const t = d.trig, pending = !!alArmsAt && !d.sounding;
   const stTxt = d.sounding ? '🚨 ¡Alarma sonando! ' + t.what + ' a las ' + alTime(t.at)
     : pending ? '🛡️ Activándose. Si vas a salir, sal y cierra ahora: hasta que llegue a 0, abrir una puerta no hace saltar la alarma.'
@@ -2847,6 +2897,7 @@ $('alOn').onclick = async () => {
   alarmAction('on');
 };
 $('alOff').onclick = () => alarmAction('off');
+$('alHome').onclick = () => { showView('alarm'); loadAlarm(); };
 async function loadAlarmCfg() {
   $('acDays').textContent = 'Cargando…';
   try {

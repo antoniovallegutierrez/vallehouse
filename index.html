@@ -87,7 +87,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .btn:active{transform:scale(.92);background:#f97316}
 #login{background:rgba(31,41,55,.7);backdrop-filter:blur(12px);border-radius:20px}
 #login button{background:linear-gradient(135deg,#f97316,#f59e0b)}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .card{background:rgba(31,41,55,.65);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.06);border-radius:20px;padding:22px 16px;color:#fff;text-align:left;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .card:active{transform:scale(.96)}
 .card:disabled{opacity:.35}
@@ -95,7 +95,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .card .ic img{width:48px;height:48px;display:block;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}
 .card .t{font-weight:700;font-size:16px;margin-top:10px}
 .card .d{font-size:13px;color:#9ca3af;margin-top:3px}
-.card{position:relative}
+.card{position:relative;min-width:0;overflow-wrap:anywhere}
 .dot{position:absolute;top:12px;right:12px;width:12px;height:12px;border-radius:50%;border:2px solid #6b7280}
 .dot.on{background:#34d399;border-color:#34d399;box-shadow:0 0 8px rgba(52,211,153,.8)}
 .dot.alarm{background:#f87171;border-color:#f87171;box-shadow:0 0 8px rgba(248,113,113,.8)}
@@ -160,6 +160,23 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px}
 .orb.on{background:radial-gradient(circle at 30% 25%,#fbbf24,#c2410c);animation:pulse 2s infinite}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 4px rgba(251,191,36,.25),0 0 30px rgba(251,146,60,.6)}50%{box-shadow:0 0 0 14px rgba(251,191,36,.08),0 0 55px rgba(251,146,60,.9)}}
 .orb:disabled{opacity:.5}
+#alHome{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 18px;margin:0 0 18px;background:#991b1b;border:1px solid #f87171;color:#fff;font-size:15px;font-weight:800;letter-spacing:.04em;box-shadow:0 8px 24px #7f1d1d40}
+#alHome .ms{font-size:24px}#alHome .al-home-label{flex:1;text-align:left}
+#alHome:focus-visible,#cmTimed:focus-visible,#cmStop:focus-visible{outline:3px solid #93c5fd;outline-offset:4px}
+.cm-timed-card{max-width:440px;margin:22px auto;padding:20px;border:1px solid #475569;border-radius:22px;background:linear-gradient(145deg,#1e293b,#111827)}
+#cmTimed{width:100%;padding:16px 14px;background:#1d4ed8;color:#fff;font-size:15px;font-weight:750;line-height:1.4}
+#cmTimed:disabled{opacity:.45;cursor:default}.cm-timed-note{color:#cbd5e1;font-size:13px;line-height:1.6;margin:12px 0 0}
+#cmCount{--c:#4ade80;position:relative;width:190px;height:190px;margin:8px auto 16px}
+#cmCount.mid{--c:#fbbf24}#cmCount.end{--c:#f87171}
+#cmCount svg{width:100%;height:100%;transform:rotate(-90deg)}#cmCount circle{fill:none;stroke-width:8}
+#cmCount .bg{stroke:#ffffff12}#cmCount .fg{stroke:var(--c);stroke-linecap:round;stroke-dasharray:326.73;transition:stroke-dashoffset .25s linear,stroke .4s}
+#cmCount .cm-num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#cmNum{font-size:68px;font-weight:800;line-height:1.1;color:var(--c);font-variant-numeric:tabular-nums}
+#cmCount small{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:#cbd5e1}
+#cmTimerStatus{color:#e2e8f0;text-align:center;line-height:1.5;font-size:14px;margin:0 0 14px}
+#cmStop{width:100%;padding:13px;background:#374151;border:1px solid #64748b;color:#fff;font-weight:650}
+#cmStop:disabled{opacity:.5}
+@media(prefers-reduced-motion:reduce){#cmCount .fg{transition:none}}
 .td-card{max-width:560px;margin:16px auto;padding:22px 18px;border:1px solid #334155;border-radius:26px;background:radial-gradient(ellipse at top,rgba(59,130,246,.12),transparent 65%),#111c2e;box-shadow:0 16px 36px #0003}
 .td-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.td-head h3{margin:0;font-size:20px;overflow-wrap:anywhere}
 .td-online,.td-offline{font-size:12px;border-radius:999px;padding:6px 10px;white-space:nowrap}.td-online{background:#064e3b;color:#a7f3d0}.td-offline{background:#78350f;color:#fde68a}
@@ -327,6 +344,7 @@ input,select{max-width:100%}
 </form>
 <div id="main" hidden>
   <section id="v_home">
+  <button id="alHome" type="button" hidden aria-label="Alarma activada. Ver alarma"><span class="ms" aria-hidden="true">shield</span><span class="al-home-label">ALARMA ACTIVADA</span><span aria-hidden="true">›</span></button>
   <button id="co2Bar" class="co2bar" data-v="velux" hidden></button>
   <h2>Módulos</h2>
   <div class="cards">
@@ -459,6 +477,16 @@ input,select{max-width:100%}
     <button id="open" class="orb"><span class="oi">🔓</span><span>Abrir portal</span></button>
   </div>
   <div class="alog" id="cmState">Consultando…</div>
+  <div class="cm-timed-card">
+    <div id="cmCount" hidden aria-hidden="true">
+      <svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" id="cmRing" cx="60" cy="60" r="52"/></svg>
+      <div class="cm-num"><b id="cmNum">60</b><small>segundos</small></div>
+    </div>
+    <p id="cmTimerStatus" role="status" hidden></p>
+    <button id="cmTimed" type="button" disabled>Activar modo continuo 60 segundos</button>
+    <button id="cmStop" type="button" hidden>Detener ahora</button>
+    <p id="cmTimedNote" class="cm-timed-note">El portal se abrirá al llamar al timbre durante 60 segundos. El apagado automático no depende de que la app siga abierta.</p>
+  </div>
   <h2 class="schh">Horario · Modo continuo</h2>
   <div class="week" id="cmWeek"></div>
   <div id="cmList"></div>
@@ -580,6 +608,6 @@ input,select{max-width:100%}
   </section>
   <button class="small" id="logout">Cerrar sesión</button>
 </div>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
