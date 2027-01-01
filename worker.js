@@ -1069,7 +1069,7 @@ async function shellyDevices(env) {
 }
 
 const MIELE_AUTH = 'https://auth.domestic.miele-iot.com/partner/realms/mcs/protocol/openid-connect/';
-const MIELE_CALLBACK = 'https://vallehouse.antonio-valle-gutierrez.workers.dev/miele/callback';
+const MIELE_CALLBACK = 'https://api.vallehouse.app/miele/callback';
 const MIELE_APP = ORIGIN + '/vallehouse/?v=miele';
 const MIELE_ACTIONS = [
   { key: 'start', field: 'processAction', value: 1, label: 'Iniciar programa' },
@@ -1282,7 +1282,7 @@ async function mieleOAuth(req, env) {
 }
 
 // ---- Google Home (Home MCP, prueba de solo lectura) ----
-const GOOGLE_CALLBACK = 'https://vallehouse.antonio-valle-gutierrez.workers.dev/google/callback';
+const GOOGLE_CALLBACK = 'https://api.vallehouse.app/google/callback';
 const GOOGLE_APP = ORIGIN + '/vallehouse/?v=google';
 const GOOGLE_MCP = 'https://home.googleapis.com/mcp';
 const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/home.platform.v2';
@@ -1386,7 +1386,7 @@ async function googleHome(env) {
 // ---- Philips Hue (nube oficial) ----
 const HUE_AUTH = 'https://api.meethue.com/oauth2/';
 const HUE_API = 'https://api.meethue.com/route';
-const HUE_CALLBACK = 'https://vallehouse.antonio-valle-gutierrez.workers.dev/hue/callback';
+const HUE_CALLBACK = 'https://api.vallehouse.app/hue/callback';
 const HUE_APP = 'https://antoniovallegutierrez.github.io/vallehouse/?v=lights';
 function hueConfig(env) {
   if (!env.HUE_CLIENT_ID || !env.HUE_CLIENT_SECRET || !env.HUE_APP_ID) throw new Error('Faltan los secretos de Hue en Cloudflare');
