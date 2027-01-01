@@ -347,12 +347,20 @@ export class ContinuousModeTimer {
     return entries;
   }
   async snapshot() {
-    const { op } = await nukiOpener(this.env);
-    if (![2, 3].includes(op.state?.mode)) throw new Error('Nuki no confirma el estado del modo continuo.');
     const timer = await this.ctx.storage.get('timer');
+    let active = null, stateError = '';
+    try {
+      const { op } = await nukiOpener(this.env);
+      if (![2, 3].includes(op.state?.mode)) throw new Error('Nuki no confirma el estado del modo continuo.');
+      active = op.state.mode === 3;
+    } catch (e) {
+      if (!timer) throw e;
+      stateError = 'Estado del telefonillo sin confirmar.';
+    }
     return {
-      active: op.state.mode === 3, timerAvailable: true,
-      timer: timer ? { id: timer.id, expiresAt: timer.expiresAt, remainingMs: Math.max(0, timer.expiresAt - Date.now()), phase: timer.phase, error: timer.error || null } : null
+      active, timerAvailable: true,
+      timer: timer ? { id: timer.id, expiresAt: timer.expiresAt, remainingMs: Math.max(0, timer.expiresAt - Date.now()), phase: timer.phase, error: timer.error || null } : null,
+      ...(stateError ? { stateError } : {})
     };
   }
   async start(body) {

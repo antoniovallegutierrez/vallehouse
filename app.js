@@ -2249,7 +2249,7 @@ function cmSet(d) {
   cm = typeof d.active === 'boolean' ? d.active : null;
   cmAvailable = d.timerAvailable === true; cmTimer = d.timer || null;
   cmDeadline = cmTimer ? performance.now() + Math.max(0, Number(cmTimer.remainingMs) || 0) : 0;
-  cmError = ''; cmLastSync = performance.now();
+  cmError = d.stateError || ''; cmLastSync = performance.now();
 }
 const cmLeftMs = () => Math.max(0, cmDeadline - performance.now());
 function renderCm() {
@@ -2273,7 +2273,7 @@ function renderCm() {
     $('cmNum').textContent = String(left);
     $('cmCount').className = left <= 5 ? 'end' : left <= 20 ? 'mid' : '';
     $('cmRing').setAttribute('stroke-dashoffset', String(326.73 * (1 - Math.min(1, remaining / 60000))));
-    const text = cmError ? 'Sin conexión para comprobar el estado. El apagado sigue programado en Cloudflare.'
+    const text = cmError ? 'Estado del telefonillo sin confirmar. El apagado sigue programado en Cloudflare.'
       : cmTimer.error || (cmTimer.phase === 'stopping' || !left ? 'Tiempo agotado. Confirmando desactivación…'
         : cmTimer.phase === 'starting' || cm !== true ? 'Activación pendiente de confirmación. Apagado automático programado.'
         : 'Modo continuo activo. Apagado automático al terminar.');
@@ -2305,7 +2305,7 @@ async function changeCm(active, timed = false) {
   try {
     const body = { active, ...(timed ? { duration: 60, requestId: crypto.randomUUID() } : {}) };
     const d = await api('/cmode', { method: 'POST', body: JSON.stringify(body) });
-    if (typeof d.active === 'boolean') cmSet(d);
+    if (typeof d.active === 'boolean' || d.timer) cmSet(d);
     else { cm = null; cmError = 'Orden enviada. Consultando el estado real…'; }
     status(timed ? 'Activación enviada. Apagado automático programado en Cloudflare.' : 'Orden enviada al telefonillo.');
   }
