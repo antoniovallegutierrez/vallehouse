@@ -275,7 +275,7 @@ async function retrySchedules(env, sched, retry, now, dow, ts) {
 }
 async function nukiOpener(env) {
   const h = { authorization: 'Bearer ' + env.NUKI_TOKEN, 'content-type': 'application/json', accept: 'application/json' };
-  const l = await fetch('https://api.nuki.io/smartlock', { headers: h });
+  const l = await fetch('https://api.nuki.io/smartlock', { headers: h, signal: AbortSignal.timeout(8000) });
   if (!l.ok) throw new Error('Nuki ' + l.status);
   const op = (await l.json()).find(d => d.type === 2);
   if (!op) throw new Error('No encuentro el Opener');
@@ -285,13 +285,168 @@ async function nukiOpener(env) {
 // Opener actions per the Web API docs: 3 open, 6/7 continuous mode on/off. Nuki's error body is kept in the
 // thrown message because a bare 400 gives no hint why the device rejected the action.
 async function nukiAction(env, action) {
-  const { h, op } = await nukiOpener(env);
-  const r = await fetch(`https://api.nuki.io/smartlock/${op.smartlockId}/action`, { method: 'POST', headers: h, body: JSON.stringify({ action }) });
+  const { op } = await nukiOpener(env);
+  await nukiDeviceAction(env, op.smartlockId, action);
+}
+async function nukiDeviceAction(env, id, action) {
+  const r = await fetch(`https://api.nuki.io/smartlock/${id}/action`, {
+    method: 'POST', signal: AbortSignal.timeout(8000),
+    headers: { authorization: 'Bearer ' + env.NUKI_TOKEN, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ action })
+  });
   if (!r.ok) { const t = (await r.text().catch(() => '')).slice(0, 150); throw new Error('Nuki ' + r.status + (t ? ': ' + t : '')); }
+}
+const CM_DURATION_MS = 60000;
+function cmTimerStub(env) {
+  return env.CM_TIMER?.get(env.CM_TIMER.idFromName('portal'));
+}
+async function cmTimerCall(env, path, body) {
+  return cmTimerStub(env).fetch(new Request('https://cm-timer' + path, body === undefined ? {} : {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+  }));
+}
+// One persistent object serializes timers, manual commands and schedules for the same Opener.
+export class ContinuousModeTimer {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
+  async fetch(req) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        const path = new URL(req.url).pathname;
+        if (req.method === 'GET' && path === '/state') return json(await this.snapshot());
+        if (req.method === 'POST' && path === '/schedule') return await this.schedule();
+        if (req.method === 'POST' && path === '/schedules') {
+          if (await this.ctx.storage.get('timer')) return json({ error: 'Espera a que termine el modo de 60 segundos antes de cambiar los horarios.' }, 409);
+          const { entries } = await req.json();
+          await this.env.AUDIT.put('cmsched', JSON.stringify(entries));
+          await this.ctx.storage.put('schedules', entries);
+          return json({ ok: true });
+        }
+        if (req.method === 'GET' && path === '/schedules') return json({ entries: await this.schedules() });
+        if (req.method !== 'POST' || path !== '/mode') return json({ error: 'método no permitido' }, 405);
+        const body = await req.json();
+        if (body.duration === 60) return await this.start(body);
+        const timer = await this.ctx.storage.get('timer');
+        if (timer) {
+          if (body.active) return json({ error: 'Ya hay un modo de 60 segundos en marcha. Detenlo antes de activar el modo indefinido.' }, 409);
+          await this.ctx.storage.delete('schedulePending');
+          await this.stop(timer, body.user);
+        } else {
+          await nukiAction(this.env, body.active ? 6 : 7);
+          await logAct(this.env, body.user, body.active ? 'activó el modo continuo' : 'desactivó el modo continuo');
+        }
+        return json(await this.snapshot());
+      } catch (e) { return json({ error: e.message || 'No se pudo confirmar el modo continuo.' }, 502); }
+    });
+  }
+  async schedules() {
+    let entries = await this.ctx.storage.get('schedules');
+    if (!entries) {
+      entries = JSON.parse(await this.env.AUDIT.get('cmsched') || '[]');
+      await this.ctx.storage.put('schedules', entries);
+    }
+    return entries;
+  }
+  async snapshot() {
+    const { op } = await nukiOpener(this.env);
+    if (![2, 3].includes(op.state?.mode)) throw new Error('Nuki no confirma el estado del modo continuo.');
+    const timer = await this.ctx.storage.get('timer');
+    return {
+      active: op.state.mode === 3, timerAvailable: true,
+      timer: timer ? { id: timer.id, expiresAt: timer.expiresAt, remainingMs: Math.max(0, timer.expiresAt - Date.now()), phase: timer.phase, error: timer.error || null } : null
+    };
+  }
+  async start(body) {
+    const current = await this.ctx.storage.get('timer');
+    const recent = await this.ctx.storage.get('recent') || [];
+    if (current || recent.includes(body.requestId)) return json(await this.snapshot());
+    const { op } = await nukiOpener(this.env);
+    if (op.state?.mode !== 2) return json({ error: 'El modo continuo ya está activo o no se puede confirmar su estado. No se ha cambiado.' }, 409);
+    const entries = await this.schedules();
+    const nowMs = Date.now(), checks = [nowMs];
+    for (let at = Math.ceil(nowMs / 60000) * 60000; at <= nowMs + CM_DURATION_MS + 10000; at += 60000) checks.push(at);
+    const overlaps = checks.some(at => {
+      const { now, dow } = madridNow(new Date(at));
+      return entries.some(s => inRange(s, now, dow));
+    });
+    if (overlaps) return json({ error: 'Coincide con un horario del modo continuo. No se ha cambiado el horario ni iniciado el temporizador.' }, 409);
+    const timer = { id: body.requestId, device: op.smartlockId, startedAt: Date.now(), expiresAt: Date.now() + CM_DURATION_MS, phase: 'starting' };
+    // Persist the safety cutoff before sending ON: a lost reply must never leave an untracked activation.
+    await this.ctx.storage.put('timer', timer);
+    await this.ctx.storage.setAlarm(timer.expiresAt);
+    await this.ctx.storage.put('recent', [...recent, timer.id].slice(-32));
+    try {
+      await nukiDeviceAction(this.env, timer.device, 6);
+      timer.startedAt = Date.now(); timer.expiresAt = timer.startedAt + CM_DURATION_MS; timer.phase = 'running';
+      await this.ctx.storage.setAlarm(timer.expiresAt);
+      await this.ctx.storage.put('timer', timer);
+      await logAct(this.env, body.user, 'activó el modo continuo durante 60 segundos');
+    } catch {
+      timer.error = 'Activación sin confirmar; se mantiene el apagado automático de seguridad.';
+      await this.ctx.storage.put('timer', timer);
+      return json({ error: timer.error }, 502);
+    }
+    return json(await this.snapshot());
+  }
+  async stop(timer, user = 'robot') {
+    timer.phase = 'stopping';
+    await this.ctx.storage.put('timer', timer);
+    await this.ctx.storage.setAlarm(Date.now() + 5000);
+    try {
+      await nukiDeviceAction(this.env, timer.device, 7);
+      const { op } = await nukiOpener(this.env);
+      if (op.smartlockId !== timer.device || op.state?.mode !== 2) throw new Error('Nuki aún no confirma la desactivación.');
+    } catch {
+      if (!timer.error || timer.error !== 'Apagado pendiente de confirmación. Cloudflare seguirá reintentándolo.') {
+        await logAct(this.env, 'robot', 'modo continuo 60 s: apagado sin confirmar; reintento pendiente');
+      }
+      timer.error = 'Apagado pendiente de confirmación. Cloudflare seguirá reintentándolo.';
+      await this.ctx.storage.put('timer', timer);
+      return;
+    }
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.delete('timer');
+    await logAct(this.env, user, user === 'robot' ? 'desactivó el modo continuo al terminar los 60 segundos' : 'desactivó el modo continuo antes de terminar los 60 segundos');
+  }
+  async alarm() {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const timer = await this.ctx.storage.get('timer');
+      if (!timer) return;
+      if (timer.expiresAt > Date.now() && timer.phase !== 'stopping') return this.ctx.storage.setAlarm(timer.expiresAt);
+      await this.stop(timer);
+    });
+  }
+  async schedule() {
+    const list = await this.schedules(), { now, dow } = madridNow();
+    const ending = s => s.end === now && endsOn(s, dow);
+    const on = list.some(s => s.time === now && startsOn(s, dow));
+    const end = list.some(ending), off = end && !list.some(s => !ending(s) && inRange(s, now, dow));
+    const pending = await this.ctx.storage.get('schedulePending');
+    if (!on && !end && !pending) return json({ ok: true });
+    // An outage may delay a cutoff into the next schedule; first confirm OFF, then reconcile that schedule.
+    if (await this.ctx.storage.get('timer')) {
+      await this.ctx.storage.put('schedulePending', true);
+      return json({ ok: true });
+    }
+    const active = pending ? list.some(s => inRange(s, now, dow)) : on;
+    if (on || off || pending) {
+      await nukiAction(this.env, active ? 6 : 7);
+      await this.ctx.storage.delete('schedulePending');
+      await logAct(this.env, 'robot', pending ? 'horario: recuperó el modo continuo tras el apagado pendiente' : active ? 'horario: activó el modo continuo' : 'horario: desactivó el modo continuo');
+    }
+    const text = (on ? 'Se ha iniciado un horario: modo continuo activado. ' : '') +
+      (end ? 'Se ha finalizado un horario: ' + (off && !on ? 'modo continuo desactivado.' : 'el modo continuo sigue activo porque hay otro horario.') : '');
+    await notifySchedules(this.env, 'Telefonillo programado', text, 'portal', { cat: 'portalSched' });
+    return json({ ok: true });
+  }
 }
 async function runCmSchedules(env) {
   try {
     if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return;
+    if (env.CM_TIMER) {
+      const r = await cmTimerCall(env, '/schedule', {});
+      if (!r.ok) throw new Error((await r.json()).error);
+      return;
+    }
     const list = JSON.parse(await env.AUDIT.get('cmsched') || '[]');
     const { now, dow } = madridNow();
     const ending = s => s.end === now && endsOn(s, dow);
@@ -2917,11 +3072,16 @@ export default {
         return json({ ok: true });
       }
       if (path === '/cmode') {
+        if (!['GET', 'POST'].includes(req.method)) return json({ error: 'método no permitido' }, 405);
         if (req.method === 'GET') {
-          try { const { op } = await nukiOpener(env); return json({ active: !!(op.state && op.state.mode === 3) }); }
+          if (env.CM_TIMER) return cmTimerCall(env, '/state');
+          try { const { op } = await nukiOpener(env); return json({ active: !!(op.state && op.state.mode === 3), timerAvailable: false }); }
           catch (e) { return json({ error: e.message }, 502); }
         }
-        const { active } = await req.json();
+        const { active, duration, requestId } = await req.json().catch(() => ({}));
+        if (typeof active !== 'boolean' || (duration !== undefined && (duration !== 60 || !active || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)))) return json({ error: 'datos no válidos' }, 400);
+        if (env.CM_TIMER) return cmTimerCall(env, '/mode', { active, duration, requestId, user });
+        if (duration !== undefined) return json({ error: 'Configura el temporizador CM_TIMER en Cloudflare antes de usar los 60 segundos.' }, 503);
         try { await nukiAction(env, active ? 6 : 7); } catch (e) { await logAct(env, user, 'error modo continuo: ' + e.message); return json({ error: e.message }, 502); }
         await logAct(env, user, active ? 'activó el modo continuo' : 'desactivó el modo continuo');
         return json({ ok: true });
@@ -2958,12 +3118,16 @@ export default {
       }
       if (path === '/cmsched') {
         if (!env.AUDIT || typeof env.AUDIT.get !== 'function') return json({ error: 'falta el KV AUDIT' }, 500);
-        if (req.method === 'GET') return json({ entries: JSON.parse(await env.AUDIT.get('cmsched') || '[]') });
+        if (req.method === 'GET') return env.CM_TIMER ? cmTimerCall(env, '/schedules') : json({ entries: JSON.parse(await env.AUDIT.get('cmsched') || '[]') });
+        if (req.method !== 'POST') return json({ error: 'método no permitido' }, 405);
         const { entries } = await req.json();
         if (!Array.isArray(entries) || entries.length > 20) return json({ error: 'datos no válidos' }, 400);
         const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
         const clean = entries.filter(e => hm.test(e.time || '') && hm.test(e.end || '') && e.time !== e.end).map(e => ({ time: e.time, end: e.end, days: cleanDays(e.days) }));
-        await env.AUDIT.put('cmsched', JSON.stringify(clean));
+        if (env.CM_TIMER) {
+          const r = await cmTimerCall(env, '/schedules', { entries: clean });
+          if (!r.ok) return r;
+        } else await env.AUDIT.put('cmsched', JSON.stringify(clean));
         await logAct(env, user, 'actualizó los horarios del modo continuo (' + clean.length + ')');
         return json({ ok: true });
       }
